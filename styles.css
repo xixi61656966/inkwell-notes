@@ -255,8 +255,30 @@
 	display: inline-block;
 }
 
-.inkwell-width-button.is-style-mode .inkwell-width-line {
+.inkwell-width-button.is-style-mode .inkwell-width-line,
+.inkwell-width-button.is-eraser-mode .inkwell-width-line {
 	display: none;
+}
+
+/* The current tool's options (color, thickness); hidden for lasso and reading. */
+.inkwell-tool-options {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.inkwell-tool-options.is-hidden,
+.inkwell-toolbar-row .inkwell-toolbar button.inkwell-button.is-hidden {
+	display: none;
+}
+
+.inkwell-eraser-glyph {
+	display: none;
+	pointer-events: none;
+}
+
+.inkwell-width-button.is-eraser-mode .inkwell-eraser-glyph {
+	display: inline-flex;
 }
 
 .inkwell-style-glyph.is-highlight {

@@ -74,6 +74,8 @@ export class InkToolbar extends Component {
 	/** The pen or highlighter that was last selected; color and width apply to it. */
 	private lastDrawTool: DrawTool = "pen";
 	private readonly buttons: Record<string, HTMLButtonElement> = {};
+	/** The color and thickness buttons (with their separator). */
+	private optionsEl!: HTMLElement;
 	private popover: { kind: PopoverKind; el: HTMLElement; anchor: HTMLElement } | null = null;
 	private clearArmed: number | null = null;
 	private previewScale = 1;
@@ -128,18 +130,23 @@ export class InkToolbar extends Component {
 		this.buttons.lasso = this.makeButton(bar, "lasso", t("lasso"), () => this.setTool("lasso"));
 		bar.createDiv({ cls: "inkwell-sep" });
 
-		const colorBtn = this.makeButton(bar, null, t("color"), () => this.togglePopover("color", colorBtn));
+		// Options of the current tool: color and thickness (or style / eraser size).
+		// Hidden for tools that have none (lasso, reading).
+		this.optionsEl = bar.createDiv({ cls: "inkwell-tool-options" });
+		const colorBtn = this.makeButton(this.optionsEl, null, t("color"), () => this.togglePopover("color", colorBtn));
 		colorBtn.addClass("inkwell-color-button");
 		colorBtn.createSpan({ cls: "inkwell-swatch-dot" });
 		this.buttons.color = colorBtn;
 
-		const widthBtn = this.makeButton(bar, null, t("width"), () => this.togglePopover("width", widthBtn));
+		const widthBtn = this.makeButton(this.optionsEl, null, t("width"), () => this.togglePopover("width", widthBtn));
 		widthBtn.addClass("inkwell-width-button");
 		widthBtn.createSpan({ cls: "inkwell-width-line" });
 		// With the text tool this button picks the mark style instead; this shows it.
 		widthBtn.createSpan({ cls: "inkwell-style-glyph", text: "Ab" });
+		// With the eraser it picks the eraser's size and mode.
+		setIcon(widthBtn.createSpan({ cls: "inkwell-eraser-glyph" }), "circle-dashed");
 		this.buttons.width = widthBtn;
-		bar.createDiv({ cls: "inkwell-sep" });
+		this.optionsEl.createDiv({ cls: "inkwell-sep" });
 
 		this.buttons.undo = this.makeButton(bar, "undo-2", t("undo"), () => this.actions.undo());
 		this.buttons.redo = this.makeButton(bar, "redo-2", t("redo"), () => this.actions.redo());
@@ -293,8 +300,16 @@ export class InkToolbar extends Component {
 		const { width } = this.strokeStyle(tool);
 		const color = this.currentColor();
 		const textMode = this.tool === "text";
+		const eraserMode = this.tool === "eraser";
+		// Only tools with options show the color / thickness group.
+		this.optionsEl.toggleClass("is-hidden", this.tool === "lasso" || this.tool === "read");
+		this.buttons.color.toggleClass("is-hidden", eraserMode);
 		this.buttons.width.toggleClass("is-style-mode", textMode);
-		this.buttons.width.setAttribute("aria-label", textMode ? t("markStyle") : t("width"));
+		this.buttons.width.toggleClass("is-eraser-mode", eraserMode);
+		this.buttons.width.setAttribute(
+			"aria-label",
+			textMode ? t("markStyle") : eraserMode ? t("eraserOptions") : t("width"),
+		);
 		const glyph = this.buttons.width.querySelector<HTMLElement>(".inkwell-style-glyph");
 		if (glyph) {
 			glyph.className = `inkwell-style-glyph is-${this.host.settings.markStyle}`;
