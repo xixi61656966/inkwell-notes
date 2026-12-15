@@ -2,6 +2,7 @@ import { Component, setIcon } from "obsidian";
 import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
 import type { Op } from "../history";
 import { recognizeShape } from "../shapes";
+import { MultiTapDetector } from "../gestures";
 import { Paper, paperGuides, paperIsDark } from "../paper";
 import { t } from "../i18n";
 import {
@@ -62,6 +63,10 @@ export interface InkLayerHost {
 	floatingContainer(): HTMLElement;
 	/** Whether pausing at the end of a stroke turns it into a clean shape. */
 	snapShapes(): boolean;
+	/** Whether two- and three-finger taps undo and redo. */
+	tapGestures(): boolean;
+	undo(): void;
+	redo(): void;
 }
 
 /** How long the pen must rest at the end of a stroke before it snaps to a shape. */
@@ -121,6 +126,8 @@ export class InkLayer extends Component {
 	} | null = null;
 	private holdTimer: number | null = null;
 	private erased: Stroke[] = [];
+	/** Two-finger tap = undo, three = redo. */
+	private readonly taps = new MultiTapDetector();
 	/** A partial-erase gesture: strokes it cut (as stored by the host) and the pieces now shown. */
 	private partial: { originals: Map<string, Stroke>; pieces: Map<string, Stroke> } | null = null;
 	/** Live text selection shown while dragging with the text tool. */
@@ -617,6 +624,21 @@ export class InkLayer extends Component {
 		// With the text tool, what would draw selects text instead (the pen's eraser end still erases).
 		if (action === "draw" && toolbar.tool === "text") action = this.host.onTextSelect ? "select" : "ignore";
 		if (action === "draw" && toolbar.tool === "lasso") action = "lasso";
+		// Fingers (not a resting palm) feed the multi-finger tap detector.
+		if (e.pointerType === "touch" && action !== "ignore" && this.host.tapGestures()) {
+			this.taps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+			if (this.taps.multiple) {
+				// More than one finger: this is a gesture, not writing. Drop a just-started touch stroke.
+				const d = this.drawing;
+				const first = d ? this.active.get(d.pointerId) : undefined;
+				if (d && first && d.stroke.points.length <= 3 * 6) {
+					this.drawing = null;
+					first.action = "ignore";
+					this.schedulePresent();
+				}
+				action = "ignore";
+			}
+		}
 		// Only one pointer draws, erases or selects at a time.
 		if (action !== "scroll" && action !== "ignore" && this.busyWithOther()) action = "ignore";
 
@@ -687,6 +709,7 @@ export class InkLayer extends Component {
 	}
 
 	private onPointerMove(e: PointerEvent): void {
+		if (e.pointerType === "touch") this.taps.move(e.pointerId, e.clientX, e.clientY);
 		const a = this.active.get(e.pointerId);
 		if (!a) {
 			if (e.pointerType === "mouse" && e.buttons === 0 && this.host.onHover) {
@@ -754,6 +777,16 @@ export class InkLayer extends Component {
 	private onPointerEnd(e: PointerEvent): void {
 		const a = this.active.get(e.pointerId);
 		this.host.router.onUp({ pointerType: e.pointerType, timeStamp: e.timeStamp });
+		if (e.pointerType === "touch") {
+			if (e.type === "pointercancel") {
+				this.taps.cancel(e.pointerId);
+			} else {
+				const gesture = this.taps.up(e.pointerId, e.timeStamp);
+				if (gesture === "undo") this.host.undo();
+				else if (gesture === "redo") this.host.redo();
+				if (gesture) this.flashGesture(gesture);
+			}
+		}
 		if (!a) return;
 		this.active.delete(e.pointerId);
 		if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
@@ -796,6 +829,13 @@ export class InkLayer extends Component {
 			this.erased = [];
 			if (erased.length) this.host.onEraseEnd(this, erased);
 		}
+	}
+
+	/** A short "Undo"/"Redo" label so a finger tap visibly did something. */
+	private flashGesture(gesture: "undo" | "redo"): void {
+		const container = this.host.floatingContainer();
+		const el = container.createDiv({ cls: "inkwell-gesture-flash", text: t(gesture) });
+		window.setTimeout(() => el.remove(), 700);
 	}
 
 	// ----- Hold to snap a shape -----

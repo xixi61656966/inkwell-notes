@@ -135,6 +135,10 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		return this.host.settings.shapeSnap;
 	}
 
+	tapGestures(): boolean {
+		return this.host.settings.tapGestures;
+	}
+
 	// ----- DOM -----
 
 	private buildDom(): void {
@@ -519,14 +523,14 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		this.markDirty();
 	}
 
-	private undo(): void {
+	undo(): void {
 		const next = this.history.undo(this.doc);
 		if (!next) return;
 		this.commit(next);
 		this.layer.setInk(next);
 	}
 
-	private redo(): void {
+	redo(): void {
 		const next = this.history.redo(this.doc);
 		if (!next) return;
 		this.commit(next);

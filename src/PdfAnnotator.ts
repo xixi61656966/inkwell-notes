@@ -703,6 +703,10 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		return this.host.settings.shapeSnap;
 	}
 
+	tapGestures(): boolean {
+		return this.host.settings.tapGestures;
+	}
+
 	// ----- Tools -----
 
 	private onToolChange(tool: Tool): void {
@@ -1226,14 +1230,14 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.refreshPanel();
 	}
 
-	private undo(): void {
+	undo(): void {
 		if (!this.canEdit()) return;
 		this.closeEditor();
 		const step = this.history.undo((n) => pageInk(this.doc, n));
 		if (step) this.applyPageInk(step.page, step.ink);
 	}
 
-	private redo(): void {
+	redo(): void {
 		if (!this.canEdit()) return;
 		this.closeEditor();
 		const step = this.history.redo((n) => pageInk(this.doc, n));

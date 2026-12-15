@@ -11,6 +11,9 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - A handwriting canvas inside any note, using a fenced `inkwell` code block. It works in Reading view and Live Preview.
 - A floating toolbar that stays at the top of the note while you scroll a tall canvas: pen, highlighter, eraser, color, thickness, undo, redo, clear and full screen.
 - Pressure-sensitive pen and a see-through highlighter that sits underneath your ink. Each keeps its own color and thickness (five presets each).
+- **Five pens**: gel (the default), fountain (thick and thin by direction, like an italic nib), ballpoint (even width), pencil (with a fine grain) and brush (hairline to broad with pressure). Pick one in the pen's thickness popover.
+- **Partial eraser**: erases only what it passes over and keeps the rest of the stroke; switch to whole-stroke erasing and pick one of four sizes in the eraser's popover.
+- **Finger taps**: tap with two fingers to undo, three fingers to redo (can be turned off in settings).
 - Ten colors plus one that follows the theme's text color, and a picker for any other color. You can add, remove or change the palette in settings.
 - Clearing the canvas takes two taps and can be undone.
 - **Lasso**: circle strokes to select them, then drag to move, drag the corner handle to resize, or use the bar to recolor, duplicate, copy, cut or delete. Tap empty space to paste. Works on canvases and PDFs.
@@ -25,7 +28,7 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 
 - **PDF annotation, right in Obsidian's PDF reader**: write and mark text on any PDF in your vault. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
 
-Planned: partial eraser, pen types (fountain pen, pencil), gestures (two-finger tap to undo), pinch zoom on canvases, text boxes, images and stickers.
+Planned: pinch zoom on canvases, text boxes, images and stickers, PDF notes as real PDF annotations.
 
 ## PDF annotation
 

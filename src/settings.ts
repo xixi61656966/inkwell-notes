@@ -44,6 +44,8 @@ export interface InkwellSettings {
 	eraserMode: "partial" | "stroke";
 	/** Pen type for new pen strokes. */
 	penType: PenType;
+	/** Two-finger tap undoes, three-finger tap redoes. */
+	tapGestures: boolean;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -66,6 +68,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	marginPdfs: [],
 	eraserMode: "partial",
 	penType: "gel",
+	tapGestures: true,
 };
 
 function isToolColor(value: unknown): value is string {
@@ -97,6 +100,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (!isPaper(s.defaultPaper)) s.defaultPaper = { ...DEFAULT_PAPER };
 	if (s.eraserMode !== "partial" && s.eraserMode !== "stroke") s.eraserMode = DEFAULT_SETTINGS.eraserMode;
 	if (!isPenType(s.penType)) s.penType = DEFAULT_SETTINGS.penType;
+	if (typeof s.tapGestures !== "boolean") s.tapGestures = DEFAULT_SETTINGS.tapGestures;
 	s.marginPdfs = Array.isArray(s.marginPdfs) ? s.marginPdfs.filter((p): p is string => typeof p === "string") : [];
 	return s;
 }
@@ -178,6 +182,16 @@ export class InkwellSettingTab extends PluginSettingTab {
 			.addToggle((toggle) =>
 				toggle.setValue(s.shapeSnap).onChange(async (value) => {
 					s.shapeSnap = value;
+					await this.host.saveSettings();
+				}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setTapGestures"))
+			.setDesc(t("setTapGesturesDesc"))
+			.addToggle((toggle) =>
+				toggle.setValue(s.tapGestures).onChange(async (value) => {
+					s.tapGestures = value;
 					await this.host.saveSettings();
 				}),
 			);
