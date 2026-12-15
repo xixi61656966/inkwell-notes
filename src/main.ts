@@ -14,6 +14,7 @@ import { createDoc } from "./model";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { InkStore } from "./store";
 import { resolveLanguage, setLanguage, t } from "./i18n";
+import { AUTO_COLOR } from "./palette";
 
 const ICON = "pencil";
 
@@ -30,6 +31,7 @@ function appLanguage(): string {
 export default class InkwellPlugin extends Plugin implements CanvasHost {
 	settings!: InkwellSettings;
 	store!: InkStore;
+	penColor = AUTO_COLOR;
 	private readonly views = new Map<string, Set<InkCanvasView>>();
 	/** Pencil buttons added to note headers, so they can be removed again. */
 	private readonly headerButtons = new Map<MarkdownView, HTMLElement>();
@@ -226,6 +228,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		// Re-create header buttons so their tooltip uses the current language.
 		this.removeHeaderButtons();
 		this.refreshHeaderButtons();
+		for (const set of this.views.values()) for (const v of set) v.refreshPalette();
 	}
 
 	private applyLanguage(): void {

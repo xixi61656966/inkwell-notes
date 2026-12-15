@@ -3,6 +3,7 @@ import { contentBottom, InkPoint, normalizePressure, smoothInput, strokeOutline,
 import { addStrokes, eraseStrokes, History } from "./history";
 import { t } from "./i18n";
 import { InputRouter, PointerAction } from "./input";
+import { AUTO_COLOR, isHexColor } from "./palette";
 import {
 	clampHeight,
 	createDoc,
@@ -23,13 +24,14 @@ export interface CanvasHost {
 	app: App;
 	settings: InkwellSettings;
 	store: InkStore;
+	/** Last pen color picked in any canvas; new canvases start with it. */
+	penColor: string;
 	attachView(view: InkCanvasView): void;
 	detachView(view: InkCanvasView): void;
 }
 
 const SAVE_DELAY_MS = 800;
 const EXTEND_BY = 300;
-const PALETTE = ["auto", "#e03131", "#1971c2", "#2f9e44"];
 
 interface ActivePointer {
 	action: PointerAction;
@@ -53,7 +55,8 @@ export class InkCanvasView extends MarkdownRenderChild {
 	private readonly history = new History();
 	private readonly router: InputRouter;
 	private tool: Tool = "pen";
-	private color = PALETTE[0];
+	private color: string = AUTO_COLOR;
+	private swatchesEl!: HTMLElement;
 
 	private readonly active = new Map<number, ActivePointer>();
 	private drawing: { pointerId: number; stroke: Stroke; last: InkPoint; lastRaw: InkPoint } | null = null;
@@ -87,6 +90,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 		super(containerEl);
 		this.doc = createDoc(host.settings.defaultHeight);
 		this.router = new InputRouter(host.settings.inputMode);
+		this.color = host.penColor;
 	}
 
 	onload(): void {
@@ -111,20 +115,8 @@ export class InkCanvasView extends MarkdownRenderChild {
 
 		this.buttons.pen = this.makeButton(toolbar, "pencil", t("pen"), () => this.setTool("pen"));
 		this.buttons.eraser = this.makeButton(toolbar, "eraser", t("eraser"), () => this.setTool("eraser"));
-		const swatches = toolbar.createDiv({ cls: "inkwell-swatches" });
-		for (const c of PALETTE) {
-			const b = swatches.createEl("button", {
-				cls: "inkwell-swatch",
-				attr: { "aria-label": c === "auto" ? t("themeColor") : c, "data-color": c },
-			});
-			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
-			if (c !== "auto") dot.style.setProperty("--inkwell-swatch", c);
-			this.registerDomEvent(b, "click", () => {
-				this.color = c;
-				this.setTool("pen");
-			});
-			this.buttons[`color:${c}`] = b;
-		}
+		this.swatchesEl = toolbar.createDiv({ cls: "inkwell-swatches" });
+		this.renderSwatches();
 		toolbar.createDiv({ cls: "inkwell-spacer" });
 		this.buttons.undo = this.makeButton(toolbar, "undo-2", t("undo"), () => this.undo());
 		this.buttons.redo = this.makeButton(toolbar, "redo-2", t("redo"), () => this.redo());
@@ -209,10 +201,76 @@ export class InkCanvasView extends MarkdownRenderChild {
 		return b;
 	}
 
+	/** Builds the color swatches from the settings (called again when the palette changes). */
+	private renderSwatches(): void {
+		const el = this.swatchesEl;
+		el.empty();
+		const colors = [AUTO_COLOR, ...this.host.settings.palette];
+		for (const c of colors) {
+			const b = el.createEl("button", {
+				cls: "inkwell-swatch",
+				attr: { "aria-label": c === AUTO_COLOR ? t("themeColor") : c, "data-color": c },
+			});
+			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
+			if (c !== AUTO_COLOR) dot.style.setProperty("--inkwell-swatch", c);
+			b.addEventListener("click", () => this.setColor(c));
+		}
+
+		// Any other color, through the system color picker.
+		const custom = el.createEl("button", {
+			cls: "inkwell-swatch inkwell-swatch-custom",
+			attr: { "aria-label": t("customColor") },
+		});
+		custom.createSpan({ cls: "inkwell-swatch-dot" });
+		const input = el.createEl("input", { cls: "inkwell-color-input", type: "color" });
+		input.tabIndex = -1;
+		input.addEventListener("input", () => this.setColor(input.value.toLowerCase()));
+		custom.addEventListener("click", () => {
+			input.value = isHexColor(this.color) ? this.color : "#000000";
+			if (typeof input.showPicker === "function") {
+				try {
+					input.showPicker();
+					return;
+				} catch {
+					// Fall back to click() below.
+				}
+			}
+			input.click();
+		});
+	}
+
+	/** Re-reads the palette from settings. */
+	refreshPalette(): void {
+		this.renderSwatches();
+		this.updateToolbar();
+	}
+
+	private setColor(c: string): void {
+		this.color = c;
+		this.host.penColor = c;
+		this.setTool("pen");
+	}
+
 	private updateToolbar(): void {
 		this.buttons.pen?.toggleClass("is-active", this.tool === "pen");
 		this.buttons.eraser?.toggleClass("is-active", this.tool === "eraser");
-		for (const c of PALETTE) this.buttons[`color:${c}`]?.toggleClass("is-active", this.color === c);
+		let matched = false;
+		this.swatchesEl?.querySelectorAll<HTMLElement>(".inkwell-swatch[data-color]").forEach((b) => {
+			const on = b.dataset.color === this.color;
+			matched ||= on;
+			b.toggleClass("is-active", on);
+		});
+		const custom = this.swatchesEl?.querySelector<HTMLElement>(".inkwell-swatch-custom");
+		if (custom) {
+			custom.toggleClass("is-active", !matched);
+			const dot = custom.querySelector<HTMLElement>(".inkwell-swatch-dot");
+			if (dot) {
+				// Shows the picked color while one is in use; a rainbow otherwise.
+				if (matched) dot.style.removeProperty("--inkwell-swatch");
+				else dot.style.setProperty("--inkwell-swatch", this.color);
+				dot.toggleClass("is-rainbow", matched);
+			}
+		}
 		if (this.buttons.undo) this.buttons.undo.disabled = !this.history.canUndo();
 		if (this.buttons.redo) this.buttons.redo.disabled = !this.history.canRedo();
 	}

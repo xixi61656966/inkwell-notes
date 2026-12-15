@@ -46,9 +46,15 @@
 	cursor: default;
 }
 
+.inkwell-toolbar {
+	flex-wrap: wrap;
+}
+
 .inkwell-swatches {
+	position: relative;
 	display: flex;
-	gap: 4px;
+	flex-wrap: wrap;
+	gap: 2px;
 	margin-left: 6px;
 }
 
@@ -75,6 +81,21 @@
 
 .inkwell .inkwell-swatches button.inkwell-swatch.is-active {
 	border-color: var(--interactive-accent);
+}
+
+.inkwell-swatch-dot.is-rainbow {
+	background: conic-gradient(#e03e3e, #f08c2e, #d4a017, #2f9e5b, #14a3a3, #2f6fe4, #7d4fd6, #e0559b, #e03e3e);
+}
+
+/* The native color input is opened from the custom-color button and never shown itself. */
+.inkwell-color-input {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	opacity: 0;
+	pointer-events: none;
+	border: 0;
+	padding: 0;
 }
 
 .inkwell-swatch-dot {

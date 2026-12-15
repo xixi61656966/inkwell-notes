@@ -1,6 +1,7 @@
 import { App, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
+import { DEFAULT_PALETTE, MAX_PALETTE, nextColorToAdd, sanitizePalette } from "./palette";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -16,6 +17,8 @@ export interface InkwellSettings {
 	eraserRadius: number;
 	/** Show a pencil button in each note's header. */
 	showHeaderButton: boolean;
+	/** Pen colors in the canvas toolbar (#rrggbb), after the theme color. */
+	palette: string[];
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -26,6 +29,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	penWidth: 3,
 	eraserRadius: 12,
 	showHeaderButton: true,
+	palette: [...DEFAULT_PALETTE],
 };
 
 export function sanitizeSettings(raw: unknown): InkwellSettings {
@@ -39,6 +43,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.penWidth !== "number" || !(s.penWidth > 0)) s.penWidth = DEFAULT_SETTINGS.penWidth;
 	if (typeof s.eraserRadius !== "number" || !(s.eraserRadius > 0)) s.eraserRadius = DEFAULT_SETTINGS.eraserRadius;
 	if (typeof s.showHeaderButton !== "boolean") s.showHeaderButton = DEFAULT_SETTINGS.showHeaderButton;
+	s.palette = sanitizePalette(s.palette);
 	return s;
 }
 
@@ -113,6 +118,8 @@ export class InkwellSettingTab extends PluginSettingTab {
 					}),
 			);
 
+		this.displayPalette(containerEl);
+
 		new Setting(containerEl)
 			.setName(t("setPenWidth"))
 			.setDesc(t("setPenWidthDesc"))
@@ -152,6 +159,55 @@ export class InkwellSettingTab extends PluginSettingTab {
 						s.defaultHeight = value;
 						await this.host.saveSettings();
 					}),
+			);
+	}
+
+	/** One row per pen color, with add / remove / reset. */
+	private displayPalette(containerEl: HTMLElement): void {
+		const s = this.host.settings;
+		new Setting(containerEl).setName(t("setColors")).setDesc(t("setColorsDesc")).setHeading();
+
+		s.palette.forEach((color, i) => {
+			new Setting(containerEl)
+				.setName(t("colorN", { n: i + 1 }))
+				.addColorPicker((picker) =>
+					picker.setValue(color).onChange(async (value) => {
+						s.palette[i] = value.toLowerCase();
+						await this.host.saveSettings();
+					}),
+				)
+				.addExtraButton((btn) =>
+					btn
+						.setIcon("trash-2")
+						.setTooltip(t("removeColor"))
+						.setDisabled(s.palette.length <= 1)
+						.onClick(async () => {
+							if (s.palette.length <= 1) return;
+							s.palette.splice(i, 1);
+							await this.host.saveSettings();
+							this.display();
+						}),
+				);
+		});
+
+		new Setting(containerEl)
+			.addButton((btn) =>
+				btn
+					.setButtonText(t("addColor"))
+					.setDisabled(s.palette.length >= MAX_PALETTE)
+					.onClick(async () => {
+						if (s.palette.length >= MAX_PALETTE) return;
+						s.palette.push(nextColorToAdd(s.palette));
+						await this.host.saveSettings();
+						this.display();
+					}),
+			)
+			.addButton((btn) =>
+				btn.setButtonText(t("resetColors")).onClick(async () => {
+					s.palette = [...DEFAULT_PALETTE];
+					await this.host.saveSettings();
+					this.display();
+				}),
 			);
 	}
 }
