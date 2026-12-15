@@ -27,6 +27,8 @@ import type { Tool } from "./tools";
 import { InkLayer, InkLayerHost } from "./ui/InkLayer";
 import { InkToolbar, markStyleLabel } from "./ui/InkToolbar";
 import { fillSideCard, MarkEditor, MarkListPanel, MarkPatch } from "./ui/MarkUi";
+import { pickImage } from "./ui/imagePicker";
+import { rasterizeObject } from "./ui/objectRender";
 
 export interface AnnotatorHost {
 	app: App;
@@ -140,6 +142,12 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			clearConfirmLabel: t("clearPageConfirm"),
 			textTool: true,
 			readTool: true,
+			insertImage: (anchor) =>
+				pickImage(this.host.app, anchor, this.file.path, (img) => {
+					const n = this.currentPage();
+					const e = [...this.entries.values()].find((p) => p.n === n && !p.blankId);
+					e?.layer?.insertImage(img.src, img.width, img.height);
+				}),
 			extra: [
 				{ id: "blank", icon: "file-plus-2", label: t("insertBlankPage"), onClick: () => this.insertBlankPage() },
 				{ id: "margins", icon: "frame", label: t("pdfMargins"), onClick: () => this.toggleMargins() },
@@ -369,7 +377,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 						},
 					};
 				},
-				{ margins: this.margins },
+				{ margins: this.margins, rasterize: (s) => rasterizeObject(s, "#1e1e1e", 4) },
 			);
 			const folder = this.file.parent?.path ?? "";
 			const path = freePath(this.host.app, folder === "/" ? "" : folder, `${this.file.basename} (Inkwell)`, "pdf");
@@ -714,7 +722,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.hideSelectionPopover();
 		// While a drawing tool is active our canvases take the input instead of the reader's text layer.
 		this.root.toggleClass("inkwell-drawing", tool !== "read");
-		this.root.toggleClass("is-text-tool", tool === "text");
+		this.root.toggleClass("is-text-tool", tool === "text" || tool === "type");
 		if (tool === "text") for (const e of this.entries.values()) if (e.layer) void this.loadText(e);
 	}
 

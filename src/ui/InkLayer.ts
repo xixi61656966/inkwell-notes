@@ -31,9 +31,21 @@ import {
 import { InputRouter, PointerAction } from "../input";
 import { MARK_FILL_OPACITY } from "../marks";
 import { compareStrokes, MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
+import {
+	createImageObject,
+	createTextObject,
+	imageBox,
+	retextObject,
+	TEXT_FONT_FAMILY,
+	TEXT_LINE_HEIGHT,
+	textObjectAt,
+	widestLine,
+	wrapText,
+} from "../objects";
 import { eraseFromStroke } from "../partialErase";
 import { AUTO_COLOR } from "../palette";
 import type { InkToolbar } from "./InkToolbar";
+import { drawObject, onImageLoad, textMeasurer } from "./objectRender";
 
 /** What a layer needs from the view that owns it. */
 export interface InkLayerHost {
@@ -75,9 +87,15 @@ export interface InkLayerHost {
 	snapShapes(): boolean;
 	/** Whether two- and three-finger taps undo and redo. */
 	tapGestures(): boolean;
+	/** Pans the view by a finger drag (CSS px). Without it the scroller is scrolled. */
+	panBy?(dx: number, dy: number): void;
 	undo(): void;
 	redo(): void;
 }
+
+/** Bitmap limits per canvas (browsers refuse larger ones; tablets run out of memory sooner). */
+const MAX_CANVAS_PIXELS = 24_000_000;
+const MAX_CANVAS_SIDE = 16_000;
 
 /** How long the pen must rest at the end of a stroke before it snaps to a shape. */
 const SNAP_HOLD_MS = 500;
@@ -85,7 +103,8 @@ const SNAP_HOLD_MS = 500;
 const SNAP_HOLD_SLOP = 4;
 
 interface ActivePointer {
-	action: PointerAction | "select" | "lasso";
+	action: PointerAction | "select" | "lasso" | "type";
+	touch: boolean;
 	startX: number;
 	startY: number;
 	moved: boolean;
@@ -96,6 +115,32 @@ interface ActivePointer {
 }
 
 const EMPTY: PageInk = { strokes: [], deleted: [] };
+
+/** Images go under everything; text marks and see-through strokes next; then ink and text boxes. */
+function drawOrder(strokes: readonly Stroke[]): Stroke[] {
+	const images: Stroke[] = [];
+	const under: Stroke[] = [];
+	const top: Stroke[] = [];
+	for (const s of strokes) {
+		if (s.object === "image") images.push(s);
+		else if (s.rects !== undefined || s.opacity !== undefined) under.push(s);
+		else top.push(s);
+	}
+	return [...images, ...under, ...top];
+}
+
+/** A text box being typed or edited. */
+interface TextEditor {
+	el: HTMLTextAreaElement;
+	/** The text box being edited, or null for a new one. */
+	target: Stroke | null;
+	x: number;
+	y: number;
+	size: number;
+	color: string;
+	/** Wrap width (logical units). */
+	maxWidth: number;
+}
 
 /**
  * One drawable surface: a canvas showing a set of strokes in its own logical
@@ -152,6 +197,10 @@ export class InkLayer extends Component {
 	private ring: { x: number; y: number } | null = null;
 	/** Background paper (canvases only). */
 	private paper: Paper | null = null;
+	/** Text box being typed on this layer. */
+	private editor: TextEditor | null = null;
+	/** The layer (in any view) whose text editor is open; only one at a time. */
+	private static editing: InkLayer | null = null;
 
 	// Lasso
 	private lassoPath: number[] | null = null;
@@ -200,6 +249,13 @@ export class InkLayer extends Component {
 			this.host.toolbar.onToolChange((tool) => {
 				if (tool !== "lasso") this.clearSelection();
 				if (tool !== "eraser") this.updateRing(null);
+				if (tool !== "type") this.commitText();
+			}),
+		);
+		// Repaint when a picture on this surface finishes loading.
+		this.register(
+			onImageLoad((src) => {
+				if (this.ink.strokes.some((s) => s.src === src)) this.redraw();
 			}),
 		);
 		this.registerDomEvent(c.ownerDocument, "keydown", (e) => {
@@ -221,6 +277,11 @@ export class InkLayer extends Component {
 	onunload(): void {
 		this.clearHold();
 		this.removeBar();
+		try {
+			this.commitText();
+		} catch {
+			// The view is closing; nothing more to do.
+		}
 		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
 		this.frame = null;
 		// Release bitmap memory right away (matters for long PDFs).
@@ -251,8 +312,8 @@ export class InkLayer extends Component {
 	/** Stores the result of `onStroke` and paints the new strokes. */
 	acceptStroke(ink: PageInk, added: Stroke[]): void {
 		this.ink = ink;
-		// Marks and see-through strokes go underneath the ink, so they need a full repaint.
-		if (added.some((s) => s.opacity !== undefined || s.rects !== undefined)) {
+		// Marks, see-through strokes and objects are not simply drawn on top, so they need a full repaint.
+		if (added.some((s) => s.opacity !== undefined || s.rects !== undefined || s.object !== undefined)) {
 			this.redraw();
 			return;
 		}
@@ -358,8 +419,15 @@ export class InkLayer extends Component {
 		if (cssWidth <= 0) return;
 		this.cssWidth = cssWidth;
 		this.scale = cssWidth / this.logicalWidth;
-		this.dpr = window.devicePixelRatio || 1;
 		const cssHeight = this.logicalHeight * this.scale;
+		// Zoomed-in or very long surfaces would exceed what a canvas can hold
+		// (and use a lot of memory): lower the resolution instead.
+		this.dpr = Math.min(
+			window.devicePixelRatio || 1,
+			Math.sqrt(MAX_CANVAS_PIXELS / Math.max(1, cssWidth * cssHeight)),
+			MAX_CANVAS_SIDE / Math.max(1, cssWidth),
+			MAX_CANVAS_SIDE / Math.max(1, cssHeight),
+		);
 		if (!this.fluid) {
 			this.canvas.style.width = `${cssWidth}px`;
 			this.canvas.style.height = `${cssHeight}px`;
@@ -371,6 +439,7 @@ export class InkLayer extends Component {
 			if (c.height !== h) c.height = h;
 		}
 		this.redraw();
+		this.positionEditor();
 	}
 
 	// ----- Rendering -----
@@ -399,14 +468,13 @@ export class InkLayer extends Component {
 		this.autoColor = this.readThemeColor();
 		if (this.paper) this.drawPaper(ctx, this.paper);
 		const live = new Set<string>();
-		// Text marks and see-through strokes (highlighter) first, so ink stays crisp on top of them.
-		const underneath = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
-		// Selected strokes are drawn on top in present(), where they can move with the drag.
-		for (const s of this.ink.strokes) {
+		const editing = this.editor?.target?.id;
+		// Selected strokes are drawn on top in present(), where they can move with the drag;
+		// a text box being edited is shown by its editor.
+		for (const s of drawOrder(this.ink.strokes)) {
 			live.add(cacheKey(s));
-			if (underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
+			if (!this.selected.has(s.id) && s.id !== editing) this.fillStroke(ctx, s, true);
 		}
-		for (const s of this.ink.strokes) if (!underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
 		for (const key of [...this.pathCache.keys()]) if (!live.has(key)) this.pathCache.delete(key);
 	}
 
@@ -493,9 +561,7 @@ export class InkLayer extends Component {
 		if (paper) this.drawPaper(ctx, paper, scale);
 		const saved = this.autoColor;
 		this.autoColor = dark ? "#ececec" : "#1e1e1e";
-		const under = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
-		for (const s of this.ink.strokes) if (under(s)) this.fillStroke(ctx, s, false);
-		for (const s of this.ink.strokes) if (!under(s)) this.fillStroke(ctx, s, false);
+		for (const s of drawOrder(this.ink.strokes)) this.fillStroke(ctx, s, false);
 		this.autoColor = saved;
 		return c;
 	}
@@ -582,6 +648,10 @@ export class InkLayer extends Component {
 	}
 
 	private fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, cache: boolean): void {
+		if (s.object) {
+			drawObject(ctx, s, s.color === AUTO_COLOR ? this.autoColor : s.color);
+			return;
+		}
 		if (s.rects) {
 			const color = s.color === AUTO_COLOR ? this.autoColor : s.color;
 			drawMark(ctx, s.rects, color, s.style ?? "highlight", Boolean(s.note || s.sideNote));
@@ -656,10 +726,18 @@ export class InkLayer extends Component {
 		// With the text tool, what would draw selects text instead (the pen's eraser end still erases).
 		if (action === "draw" && toolbar.tool === "text") action = this.host.onTextSelect ? "select" : "ignore";
 		if (action === "draw" && toolbar.tool === "lasso") action = "lasso";
+		if (action === "draw" && toolbar.tool === "type") action = "type";
+		// While typing, a tap anywhere else on the surface finishes the text box.
+		if (InkLayer.editing && action !== "scroll" && action !== "ignore") {
+			InkLayer.editing.commitText();
+			e.preventDefault();
+			return;
+		}
 		// Fingers (not a resting palm) feed the multi-finger tap detector.
-		if (e.pointerType === "touch" && action !== "ignore" && this.host.tapGestures()) {
-			this.taps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
-			if (this.taps.multiple) {
+		if (e.pointerType === "touch" && action !== "ignore") {
+			if (this.host.tapGestures()) this.taps.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+			// A second finger makes this a gesture (tap, pinch), not writing.
+			if (this.touchCount() > 0) {
 				// More than one finger: this is a gesture, not writing. Drop a just-started touch stroke.
 				const d = this.drawing;
 				const first = d ? this.active.get(d.pointerId) : undefined;
@@ -677,6 +755,7 @@ export class InkLayer extends Component {
 		const { x, y } = this.toLogical(e);
 		this.active.set(e.pointerId, {
 			action,
+			touch: e.pointerType === "touch",
 			startX: e.clientX,
 			startY: e.clientY,
 			moved: false,
@@ -735,6 +814,13 @@ export class InkLayer extends Component {
 		}
 	}
 
+	/** Fingers currently on the surface. */
+	private touchCount(): number {
+		let n = 0;
+		for (const a of this.active.values()) if (a.touch) n++;
+		return n;
+	}
+
 	/** True if another pointer is already drawing, erasing or selecting. */
 	private busyWithOther(): boolean {
 		if (this.drawing) return true;
@@ -778,10 +864,19 @@ export class InkLayer extends Component {
 			return;
 		}
 		if (a.action === "scroll") {
-			const scroller = this.host.scroller();
-			if (scroller) {
-				scroller.scrollTop -= e.clientY - a.lastClientY;
-				scroller.scrollLeft -= e.clientX - a.lastClientX;
+			const dx = e.clientX - a.lastClientX;
+			const dy = e.clientY - a.lastClientY;
+			// With two fingers down the view is being pinched, not dragged.
+			if (this.touchCount() > 1) {
+				// (positions still follow, so the drag continues smoothly afterwards)
+			} else if (this.host.panBy) {
+				this.host.panBy(dx, dy);
+			} else {
+				const scroller = this.host.scroller();
+				if (scroller) {
+					scroller.scrollTop -= dy;
+					scroller.scrollLeft -= dx;
+				}
 			}
 			a.lastClientX = e.clientX;
 			a.lastClientY = e.clientY;
@@ -845,6 +940,11 @@ export class InkLayer extends Component {
 		if (a.action === "lasso") {
 			const { x, y } = this.toLogical(e);
 			this.lassoUp(x, y, a.moved, e.type === "pointercancel");
+		} else if (a.action === "type") {
+			if (e.type !== "pointercancel" && !a.moved) {
+				const { x, y } = this.toLogical(e);
+				this.typeAt(x, y);
+			}
 		} else if (a.action === "select") {
 			const { x, y } = this.toLogical(e);
 			// A cancelled gesture (e.g. the system took over) only clears the preview.
@@ -889,6 +989,129 @@ export class InkLayer extends Component {
 		const container = this.host.floatingContainer();
 		const el = container.createDiv({ cls: "inkwell-gesture-flash", text: t(gesture) });
 		window.setTimeout(() => el.remove(), 700);
+	}
+
+	// ----- Text boxes and images -----
+
+	/** Text tool tap: edit the text box under it, or start a new one there. */
+	private typeAt(x: number, y: number): void {
+		const hit = textObjectAt(this.ink.strokes, x, y);
+		if (hit?.box) {
+			this.openTextEditor(hit, hit.box[0], hit.box[1]);
+			return;
+		}
+		const style = this.host.toolbar.textStyle();
+		const size = style.size * this.widthScale;
+		// The tap marks the middle of the first line.
+		this.openTextEditor(null, x, y - (size * TEXT_LINE_HEIGHT) / 2);
+	}
+
+	private openTextEditor(target: Stroke | null, x: number, y: number): void {
+		InkLayer.editing?.commitText();
+		const parent = this.canvas.parentElement;
+		if (!parent || !this.host.canEdit()) return;
+		const style = this.host.toolbar.textStyle();
+		const size = target?.fontSize ?? style.size * this.widthScale;
+		const right = this.originX + this.logicalWidth - 8 * this.widthScale;
+		const el = parent.createEl("textarea", { cls: "inkwell-text-editor" });
+		el.value = target?.body ?? "";
+		el.rows = 1;
+		el.spellcheck = false;
+		el.setAttribute("aria-label", t("textBox"));
+		this.editor = {
+			el,
+			target,
+			x,
+			y,
+			size,
+			color: target?.color ?? style.color,
+			maxWidth: target?.box ? target.box[2] : Math.max(size * 3, right - x),
+		};
+		InkLayer.editing = this;
+		// Keep keys and edits to the box: the note editor or PDF reader underneath must not react.
+		for (const type of ["keydown", "keyup", "keypress", "beforeinput", "input", "paste", "copy", "cut"] as const) {
+			el.addEventListener(type, (e) => e.stopPropagation());
+		}
+		el.addEventListener("pointerdown", (e) => e.stopPropagation());
+		el.addEventListener("input", () => this.positionEditor());
+		el.addEventListener("keydown", (e) => {
+			if (e.key === "Escape" || (e.key === "Enter" && (e.ctrlKey || e.metaKey))) {
+				e.preventDefault();
+				this.commitText();
+			}
+		});
+		el.addEventListener("blur", () => {
+			if (this.editor?.el === el) this.commitText();
+		});
+		this.positionEditor();
+		if (target) this.redraw(); // hide the stored text under the editor
+		el.focus();
+		el.setSelectionRange(el.value.length, el.value.length);
+	}
+
+	/** Places and sizes the text editor over the canvas (after typing, zoom or resize). */
+	private positionEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		const k = this.canvas.clientWidth / this.logicalWidth;
+		if (!(k > 0)) return;
+		const measure = textMeasurer(ed.size);
+		const lines = wrapText(ed.el.value, ed.maxWidth, measure);
+		const w = ed.target ? ed.maxWidth : Math.min(ed.maxWidth, Math.max(ed.size * 2, widestLine(lines, measure) + ed.size));
+		const st = ed.el.style;
+		st.left = `${this.canvas.offsetLeft + (ed.x - this.originX) * k}px`;
+		st.top = `${this.canvas.offsetTop + (ed.y - this.originY) * k}px`;
+		st.width = `${w * k + 2}px`;
+		st.height = `${Math.max(1, lines.length) * ed.size * TEXT_LINE_HEIGHT * k}px`;
+		st.fontSize = `${ed.size * k}px`;
+		st.lineHeight = String(TEXT_LINE_HEIGHT);
+		st.fontFamily = TEXT_FONT_FAMILY;
+		st.color = ed.color === AUTO_COLOR ? this.autoColor : ed.color;
+	}
+
+	/** Finishes the open text box: adds, updates or (when emptied) removes it. */
+	commitText(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		this.editor = null;
+		if (InkLayer.editing === this) InkLayer.editing = null;
+		const body = ed.el.value.replace(/\s+$/, "");
+		ed.el.remove();
+		const measure = textMeasurer(ed.size);
+		const current = ed.target ? this.ink.strokes.find((s) => s.id === ed.target?.id) : undefined;
+		if (current) {
+			if (!body.trim()) this.commitEdit({ kind: "erase", strokes: [current] });
+			else if (body !== current.body) {
+				this.commitEdit({ kind: "update", before: [current], after: [retextObject(current, body, measure)] });
+			} else this.redraw();
+		} else if (body.trim() && this.host.canEdit()) {
+			const s = createTextObject(body, ed.x, ed.y, ed.size, ed.color, ed.maxWidth, measure);
+			this.commitEdit({ kind: "add", strokes: [s] });
+		} else if (ed.target) {
+			this.redraw();
+		}
+	}
+
+	/**
+	 * Places an image (vault path, natural size in pixels) in the middle of the
+	 * visible part of this surface and selects it with the lasso, ready to move.
+	 */
+	insertImage(src: string, natW: number, natH: number): void {
+		if (!this.host.canEdit()) return;
+		const rect = this.canvas.getBoundingClientRect();
+		const win = this.canvas.ownerDocument.defaultView;
+		const view = this.host.scroller()?.getBoundingClientRect();
+		const top = Math.max(rect.top, view?.top ?? 0, 0);
+		const bottom = Math.min(rect.bottom, view?.bottom ?? Infinity, win?.innerHeight ?? Infinity);
+		const a = this.clientToLogical(rect.left + rect.width / 2, bottom > top ? (top + bottom) / 2 : rect.top);
+		const visibleH = bottom > top ? ((bottom - top) * this.logicalWidth) / Math.max(1, rect.width) : this.logicalHeight;
+		// Natural size in CSS pixels, shown no larger than 60% of the width or 80% of what is visible.
+		const k = rect.width > 0 ? this.logicalWidth / rect.width : 1;
+		const box = imageBox(natW * k, natH * k, a.x, a.y, this.logicalWidth * 0.6, Math.max(40, visibleH * 0.8));
+		box[1] = Math.max(this.originY, box[1]);
+		const added = this.commitEdit({ kind: "add", strokes: [createImageObject(src, box)] });
+		this.host.toolbar.selectTool("lasso");
+		this.select(added);
 	}
 
 	// ----- Hold to snap a shape -----

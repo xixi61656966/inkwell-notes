@@ -7,6 +7,7 @@ import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
 import { MARK_STYLES, MarkStyle } from "./model";
 import { DEFAULT_PAPER, isPaper, Paper } from "./paper";
 import { isPenType, PenType } from "./geometry";
+import { DEFAULT_FONT_SIZE } from "./objects";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -48,6 +49,9 @@ export interface InkwellSettings {
 	penType: PenType;
 	/** Two-finger tap undoes, three-finger tap redoes. */
 	tapGestures: boolean;
+	/** Color ("auto" or #rrggbb) and size (canvas units) of new text boxes. */
+	textColor: string;
+	textSize: number;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -72,6 +76,8 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	eraserMode: "partial",
 	penType: "gel",
 	tapGestures: true,
+	textColor: AUTO_COLOR,
+	textSize: DEFAULT_FONT_SIZE,
 };
 
 function isToolColor(value: unknown): value is string {
@@ -107,6 +113,8 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (s.eraserMode !== "partial" && s.eraserMode !== "stroke") s.eraserMode = DEFAULT_SETTINGS.eraserMode;
 	if (!isPenType(s.penType)) s.penType = DEFAULT_SETTINGS.penType;
 	if (typeof s.tapGestures !== "boolean") s.tapGestures = DEFAULT_SETTINGS.tapGestures;
+	if (!isToolColor(s.textColor)) s.textColor = DEFAULT_SETTINGS.textColor;
+	if (typeof s.textSize !== "number" || !(s.textSize >= 6 && s.textSize <= 200)) s.textSize = DEFAULT_SETTINGS.textSize;
 	s.marginPdfs = Array.isArray(s.marginPdfs) ? s.marginPdfs.filter((p): p is string => typeof p === "string") : [];
 	return s;
 }

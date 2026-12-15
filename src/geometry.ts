@@ -121,7 +121,7 @@ export function strokeBounds(stroke: Stroke): Box {
 		if (p[i + 1] < minY) minY = p[i + 1];
 		if (p[i + 1] > maxY) maxY = p[i + 1];
 	}
-	const r = stroke.rects ?? [];
+	const r = stroke.box ? [...(stroke.rects ?? []), ...stroke.box] : (stroke.rects ?? []);
 	for (let i = 0; i + 3 < r.length; i += 4) {
 		minX = Math.min(minX, r[i]);
 		minY = Math.min(minY, r[i + 1]);
@@ -143,6 +143,7 @@ export function rectsHit(rects: readonly number[], x: number, y: number, radius:
 
 /** Whether a circle of `radius` at (x, y) touches the stroke's drawn line (or highlight). */
 export function strokeHit(stroke: Stroke, x: number, y: number, radius: number): boolean {
+	if (stroke.box) return rectsHit(stroke.box, x, y, radius);
 	if (stroke.rects) return rectsHit(stroke.rects, x, y, radius);
 	const p = stroke.points;
 	if (p.length === 0) return false;

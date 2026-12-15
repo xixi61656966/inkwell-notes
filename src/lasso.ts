@@ -24,7 +24,7 @@ export function pointInPolygon(x: number, y: number, poly: readonly number[]): b
 export function strokesInLasso(strokes: readonly Stroke[], poly: readonly number[]): Stroke[] {
 	if (poly.length < 6) return [];
 	return strokes.filter((s) => {
-		if (s.rects) {
+		if (s.rects || s.box) {
 			const b = strokeBounds(s);
 			return pointInPolygon((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, poly);
 		}
@@ -52,7 +52,7 @@ export function selectionBounds(strokes: readonly Stroke[]): Bounds | null {
 	let maxY = -Infinity;
 	for (const s of strokes) {
 		const b = strokeBounds(s);
-		const pad = s.rects ? 0 : s.width;
+		const pad = s.rects || s.box ? 0 : s.width;
 		minX = Math.min(minX, b.minX - pad);
 		minY = Math.min(minY, b.minY - pad);
 		maxX = Math.max(maxX, b.maxX + pad);
@@ -108,6 +108,11 @@ export function transformStroke(s: Stroke, t: Transform): Stroke {
 			r[i + 3] = round2(r[i + 3] * t.scale);
 		}
 		out.rects = r;
+	}
+	if (s.box) {
+		const [x, y, w, h] = s.box;
+		out.box = [round2(tx(t, x)), round2(ty(t, y)), round2(w * t.scale), round2(h * t.scale)];
+		if (s.fontSize) out.fontSize = Math.round(s.fontSize * t.scale * 100) / 100;
 	}
 	return out;
 }

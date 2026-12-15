@@ -22,6 +22,8 @@ import type { InkStore } from "./store";
 import { DEFAULT_PAPER, Paper, PAPER_COLORS, PAPER_KINDS, PAPER_SPACINGS, paperIsDark } from "./paper";
 import { findScroller, InkLayer, InkLayerHost } from "./ui/InkLayer";
 import { InkToolbar } from "./ui/InkToolbar";
+import { pickImage } from "./ui/imagePicker";
+import { rasterizeObject } from "./ui/objectRender";
 
 export interface CanvasHost {
 	app: App;
@@ -34,6 +36,7 @@ export interface CanvasHost {
 
 const SAVE_DELAY_MS = 800;
 const EXTEND_BY = 300;
+const MAX_ZOOM = 4;
 
 /** One handwriting canvas rendered inside a Markdown code block. */
 export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
@@ -100,6 +103,113 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		return findScroller(this.layer.canvas);
 	}
 
+	panBy(dx: number, dy: number): void {
+		this.surfaceEl.scrollLeft -= dx;
+		const sc = this.scroller();
+		if (sc) sc.scrollTop -= dy;
+	}
+
+	// ----- Zoom (this device only; not saved) -----
+
+	/** Canvas width as a multiple of the space it has (1 = fit). */
+	private zoom = 1;
+	private readonly touches = new Map<number, { x: number; y: number }>();
+	private pinch: { dist: number; zoom: number } | null = null;
+	private zoomBadge: HTMLElement | null = null;
+
+	/** Zooms to `z`, keeping the canvas point under (clientX, clientY) in place. */
+	private setZoom(z: number, clientX: number, clientY: number): void {
+		const next = Math.min(MAX_ZOOM, Math.max(1, z));
+		const old = this.zoom;
+		if (Math.abs(next - old) < 0.001) return;
+		const before = this.layer.canvas.getBoundingClientRect();
+		const ax = clientX - before.left;
+		const ay = clientY - before.top;
+		this.zoom = next;
+		this.rootEl.toggleClass("is-zoomed", next > 1);
+		this.resize();
+		const k = next / old;
+		this.surfaceEl.scrollLeft += ax * k - ax;
+		const sc = this.scroller();
+		if (sc) sc.scrollTop += ay * k - ay;
+		this.updateZoomBadge();
+	}
+
+	private resetZoom(): void {
+		const r = this.surfaceEl.getBoundingClientRect();
+		this.setZoom(1, r.left, r.top);
+		this.surfaceEl.scrollLeft = 0;
+	}
+
+	private updateZoomBadge(): void {
+		if (this.zoom <= 1) {
+			this.zoomBadge?.remove();
+			this.zoomBadge = null;
+			return;
+		}
+		if (!this.zoomBadge) {
+			const b = this.rootEl.createEl("button", { cls: "inkwell-zoom-badge", attr: { "aria-label": t("zoomReset") } });
+			b.addEventListener("pointerdown", (e) => e.stopPropagation());
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				this.resetZoom();
+			});
+			this.zoomBadge = b;
+		}
+		this.zoomBadge.setText(`${Math.round(this.zoom * 100)}%`);
+	}
+
+	/** Two fingers pinch; Ctrl + wheel (and touchpad pinch) zooms on desktop. */
+	private registerZoom(): void {
+		const s = this.surfaceEl;
+		const pinchState = () => {
+			const [a, b] = [...this.touches.values()];
+			return { dist: Math.hypot(a.x - b.x, a.y - b.y), mx: (a.x + b.x) / 2, my: (a.y + b.y) / 2 };
+		};
+		const up = (e: PointerEvent) => {
+			if (!this.touches.delete(e.pointerId)) return;
+			if (this.touches.size < 2) this.pinch = null;
+		};
+		this.registerDomEvent(
+			s,
+			"pointerdown",
+			(e) => {
+				if (e.pointerType !== "touch") return;
+				this.touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+				if (this.touches.size === 2) this.pinch = { dist: Math.max(1, pinchState().dist), zoom: this.zoom };
+				else this.pinch = null;
+			},
+			{ capture: true },
+		);
+		this.registerDomEvent(
+			s,
+			"pointermove",
+			(e) => {
+				const t0 = this.touches.get(e.pointerId);
+				if (!t0) return;
+				t0.x = e.clientX;
+				t0.y = e.clientY;
+				const p = this.pinch;
+				if (!p || this.touches.size !== 2) return;
+				const now = pinchState();
+				this.setZoom(p.zoom * (now.dist / p.dist), now.mx, now.my);
+			},
+			{ capture: true },
+		);
+		this.registerDomEvent(s, "pointerup", up, { capture: true });
+		this.registerDomEvent(s, "pointercancel", up, { capture: true });
+		this.registerDomEvent(
+			s,
+			"wheel",
+			(e) => {
+				if (!e.ctrlKey) return;
+				e.preventDefault();
+				this.setZoom(this.zoom * Math.exp(-e.deltaY * 0.01), e.clientX, e.clientY);
+			},
+			{ passive: false },
+		);
+	}
+
 	onStroke(layer: InkLayer, stroke: Stroke): void {
 		const r = addStrokes(this.doc, [stroke]);
 		this.history.record({ kind: "add", strokes: r.added });
@@ -150,6 +260,10 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 			redo: () => this.redo(),
 			clear: () => this.clearAll(),
 			canClear: () => this.canEdit() && this.doc.strokes.length > 0,
+			insertImage: (anchor) =>
+				pickImage(this.host.app, anchor, this.sourcePath, (img) =>
+					this.layer.insertImage(img.src, img.width, img.height),
+				),
 			extra: [{ id: "fullscreen", icon: "maximize-2", label: t("fullscreen"), onClick: () => this.toggleFullscreen() }],
 		});
 		this.addChild(this.toolbar);
@@ -228,6 +342,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 			this.registerDomEvent(root, type, (e) => e.stopPropagation());
 		}
 
+		this.registerZoom();
 		const ro = new ResizeObserver(() => this.resize());
 		ro.observe(this.surfaceEl);
 		this.register(() => ro.disconnect());
@@ -284,7 +399,8 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 
 	private async exportPdf(): Promise<void> {
 		try {
-			const bytes = await canvasToPdf(this.doc);
+			const dark = this.doc.paper ? paperIsDark(this.doc.paper) === true : false;
+			const bytes = await canvasToPdf(this.doc, (s) => rasterizeObject(s, dark ? "#ececec" : "#1e1e1e", 3));
 			const path = await attachmentPath(this.host.app, this.exportBase(), "pdf", this.sourcePath);
 			const file = await writeBinary(this.host.app, path, bytes);
 			exportedNotice(this.host.app, file);
@@ -560,7 +676,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 	// ----- Size -----
 
 	private resize(): void {
-		const cssWidth = this.surfaceEl.clientWidth;
+		const cssWidth = this.surfaceEl.clientWidth * this.zoom;
 		if (cssWidth <= 0) return;
 		this.layer.setInk(this.doc, false);
 		this.layer.setLogicalSize(LOGICAL_WIDTH, this.doc.height);

@@ -39,11 +39,13 @@ export function eraseFromStroke(
 	radius: number,
 	makeId: () => string = () => newStrokeId(),
 ): Stroke[] | null {
-	if (s.rects) {
+	const area = s.box ?? s.rects;
+	if (area) {
+		// Marks, text boxes and images are erased as a whole.
 		const steps = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) / Math.max(1, radius / 2)));
 		for (let i = 0; i <= steps; i++) {
 			const t = i / steps;
-			if (rectsHit(s.rects, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radius)) return [];
+			if (rectsHit(area, x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, radius)) return [];
 		}
 		return null;
 	}

@@ -3,6 +3,7 @@ import { t } from "../i18n";
 import { MARK_COLORS } from "../marks";
 import { MARK_STYLES, MarkStyle } from "../model";
 import { PEN_TYPES, PenType } from "../geometry";
+import { FONT_SIZES } from "../objects";
 import { AUTO_COLOR, isHexColor } from "../palette";
 import type { InkwellSettings } from "../settings";
 import {
@@ -43,6 +44,8 @@ export interface ToolbarActions {
 	textTool?: boolean;
 	/** Show a "read" tool that leaves the page to the PDF reader, and start with it (PDF only). */
 	readTool?: boolean;
+	/** Inserts a picture (button shown after the tools when given). */
+	insertImage?: (anchor: HTMLElement) => void;
 }
 
 export interface StrokeStyle {
@@ -129,8 +132,14 @@ export class InkToolbar extends Component {
 		if (this.actions.textTool) {
 			this.buttons.text = this.makeButton(bar, "text-select", t("textHighlight"), () => this.setTool("text"));
 		}
+		this.buttons.type = this.makeButton(bar, "type", t("textBox"), () => this.setTool("type"));
 		this.buttons.eraser = this.makeButton(bar, "eraser", t("eraser"), () => this.setTool("eraser"));
 		this.buttons.lasso = this.makeButton(bar, "lasso", t("lasso"), () => this.setTool("lasso"));
+		const insertImage = this.actions.insertImage;
+		if (insertImage) {
+			const b = this.makeButton(bar, "image-plus", t("insertImage"), () => insertImage(b));
+			this.buttons.image = b;
+		}
 		bar.createDiv({ cls: "inkwell-sep" });
 
 		// Options of the current tool: color and thickness (or style / eraser size).
@@ -148,6 +157,8 @@ export class InkToolbar extends Component {
 		widthBtn.createSpan({ cls: "inkwell-style-glyph", text: "Ab" });
 		// With the eraser it picks the eraser's size and mode.
 		setIcon(widthBtn.createSpan({ cls: "inkwell-eraser-glyph" }), "circle-dashed");
+		// With the text box tool it picks the font size.
+		widthBtn.createSpan({ cls: "inkwell-font-glyph", text: "A" });
 		this.buttons.width = widthBtn;
 		this.optionsEl.createDiv({ cls: "inkwell-sep" });
 
@@ -233,6 +244,11 @@ export class InkToolbar extends Component {
 		this.setTool(tool);
 	}
 
+	/** Color and size (canvas units) for new text boxes. */
+	textStyle(): { color: string; size: number } {
+		return { color: this.host.settings.textColor, size: this.host.settings.textSize };
+	}
+
 	strokeStyle(tool: DrawTool): StrokeStyle {
 		const s = this.host.settings;
 		if (tool === "pen") return { color: s.penColor, width: s.penWidth, pen: s.penType === "gel" ? undefined : s.penType };
@@ -262,12 +278,14 @@ export class InkToolbar extends Component {
 
 	/** The color the toolbar currently shows (and new strokes or marks use). */
 	private currentColor(): string {
+		if (this.tool === "type") return this.host.settings.textColor;
 		return this.tool === "text" ? this.host.settings.markColor : this.strokeStyle(this.drawTool).color;
 	}
 
 	private setToolColor(color: string): void {
 		const tool = this.drawTool;
-		if (this.tool === "text") this.host.settings.markColor = color;
+		if (this.tool === "type") this.host.settings.textColor = color;
+		else if (this.tool === "text") this.host.settings.markColor = color;
 		else if (tool === "pen") this.host.settings.penColor = color;
 		else this.host.settings.highlighterColor = color;
 		// Picking a color while erasing switches back to drawing; the text and read tools stay.
@@ -296,7 +314,7 @@ export class InkToolbar extends Component {
 	/** Re-reads colors and widths from settings (after they change elsewhere). */
 	refresh(): void {
 		if (!this.buttons.pen) return;
-		for (const tool of ["read", "pen", "highlighter", "text", "eraser", "lasso"] as const) {
+		for (const tool of ["read", "pen", "highlighter", "text", "type", "eraser", "lasso"] as const) {
 			this.buttons[tool]?.toggleClass("is-active", this.tool === tool);
 		}
 		const tool = this.drawTool;
@@ -309,15 +327,23 @@ export class InkToolbar extends Component {
 		}
 		const textMode = this.tool === "text";
 		const eraserMode = this.tool === "eraser";
+		const fontMode = this.tool === "type";
 		// Only tools with options show the color / thickness group.
 		this.optionsEl.toggleClass("is-hidden", this.tool === "lasso" || this.tool === "read");
 		this.buttons.color.toggleClass("is-hidden", eraserMode);
 		this.buttons.width.toggleClass("is-style-mode", textMode);
 		this.buttons.width.toggleClass("is-eraser-mode", eraserMode);
+		this.buttons.width.toggleClass("is-font-mode", fontMode);
 		this.buttons.width.setAttribute(
 			"aria-label",
-			textMode ? t("markStyle") : eraserMode ? t("eraserOptions") : t("width"),
+			textMode ? t("markStyle") : eraserMode ? t("eraserOptions") : fontMode ? t("fontSize") : t("width"),
 		);
+		const fontGlyph = this.buttons.width.querySelector<HTMLElement>(".inkwell-font-glyph");
+		if (fontGlyph) {
+			const tc = this.host.settings.textColor;
+			if (tc === AUTO_COLOR) fontGlyph.style.removeProperty("--inkwell-swatch");
+			else fontGlyph.style.setProperty("--inkwell-swatch", tc);
+		}
 		const glyph = this.buttons.width.querySelector<HTMLElement>(".inkwell-style-glyph");
 		if (glyph) {
 			glyph.className = `inkwell-style-glyph is-${this.host.settings.markStyle}`;
@@ -365,11 +391,13 @@ export class InkToolbar extends Component {
 		if (same) return;
 		const styleMode = kind === "width" && this.tool === "text";
 		const eraserMode = kind === "width" && this.tool === "eraser";
-		const variant = styleMode ? "style" : eraserMode ? "eraser" : kind;
+		const fontMode = kind === "width" && this.tool === "type";
+		const variant = styleMode ? "style" : eraserMode ? "eraser" : fontMode ? "font" : kind;
 		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${variant}` });
 		if (kind === "color") this.fillColorPopover(el);
 		else if (styleMode) this.fillStylePopover(el);
 		else if (eraserMode) this.fillEraserPopover(el);
+		else if (fontMode) this.fillFontPopover(el);
 		else this.fillWidthPopover(el);
 		// Center under the button, kept inside the toolbar row.
 		const row = this.rowEl.getBoundingClientRect();
@@ -398,7 +426,7 @@ export class InkToolbar extends Component {
 		const colors =
 			this.tool === "text"
 				? [...MARK_COLORS, ...palette.filter((c) => !MARK_COLORS.includes(c))]
-				: tool === "highlighter"
+				: tool === "highlighter" && this.tool !== "type"
 					? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
 					: [AUTO_COLOR, ...palette];
 		const grid = el.createDiv({ cls: "inkwell-swatch-grid" });
@@ -463,6 +491,22 @@ export class InkToolbar extends Component {
 			b.addEventListener("click", () => {
 				this.host.settings.markStyle = style;
 				this.refresh();
+				void this.host.saveSettings();
+				this.closePopover();
+			});
+		}
+	}
+
+	/** Text box font sizes, each shown as a letter of that size. */
+	private fillFontPopover(el: HTMLElement): void {
+		const s = this.host.settings;
+		for (const size of FONT_SIZES) {
+			const b = el.createEl("button", { cls: "inkwell-font-option", attr: { "aria-label": `${t("fontSize")} ${size}` } });
+			b.toggleClass("is-active", Math.abs(s.textSize - size) < 0.5);
+			const glyph = b.createSpan({ cls: "inkwell-font-sample", text: "A" });
+			glyph.style.fontSize = `${Math.min(28, Math.max(10, size * this.previewScale))}px`;
+			b.addEventListener("click", () => {
+				s.textSize = size;
 				void this.host.saveSettings();
 				this.closePopover();
 			});

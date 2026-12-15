@@ -32,6 +32,8 @@ import { parsePdfDoc, pdfInkPath, PdfInkDoc, serializePdfDoc } from "./pdfModel"
 import { LEGACY_PDF_VIEW_TYPE, LegacyPdfView } from "./LegacyPdfView";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { canvasCodec, ensureParentFolder, InkStore, pdfCodec } from "./store";
+import { isImagePath } from "./objects";
+import { configureImages, forgetImage } from "./ui/objectRender";
 
 const ICON = "pencil";
 
@@ -68,6 +70,16 @@ export default class InkwellPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
+		// Pictures placed on canvases and PDFs are vault files, loaded through Obsidian.
+		configureImages((src) => {
+			const f = this.app.vault.getAbstractFileByPath(src);
+			return f instanceof TFile ? this.app.vault.getResourcePath(f) : null;
+		});
+		this.registerEvent(
+			this.app.vault.on("modify", (f) => {
+				if (isImagePath(f.path)) forgetImage(f.path);
+			}),
+		);
 		this.store = new InkStore(this.app, canvasCodec);
 		this.pdfStore = new InkStore(this.app, pdfCodec);
 

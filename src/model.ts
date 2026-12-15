@@ -53,6 +53,17 @@ export interface Stroke {
 	 * when two devices edited the same mark, the later edit wins on merge.
 	 */
 	updatedAt?: number;
+	/**
+	 * A placed object instead of ink: a typed text box or an image, occupying
+	 * the rectangle `box` (x, y, width, height). It has no points.
+	 */
+	object?: "text" | "image";
+	box?: number[];
+	/** Text box: its text and font size (canvas units). */
+	body?: string;
+	fontSize?: number;
+	/** Image: vault path of the image file. */
+	src?: string;
 }
 
 export type MarkStyle = "highlight" | "underline" | "dashed" | "dotted" | "strike" | "box" | "comment";
@@ -74,6 +85,19 @@ function isMarkStyle(value: unknown): value is MarkStyle {
 /** Time of the stroke's latest version, for last-writer-wins merging of edits. */
 export function versionOf(s: Stroke): number {
 	return s.updatedAt ?? s.createdAt;
+}
+
+/** Valid text box or image object. */
+function isObject(s: Partial<Stroke>): boolean {
+	const box = s.box;
+	if (!Array.isArray(box) || box.length !== 4 || !box.every((n) => typeof n === "number" && Number.isFinite(n))) {
+		return false;
+	}
+	if (box[2] <= 0 || box[3] <= 0) return false;
+	if (s.object === "text") {
+		return typeof s.body === "string" && typeof s.fontSize === "number" && s.fontSize > 0 && s.fontSize < 1000;
+	}
+	return s.object === "image" && typeof s.src === "string" && s.src.length > 0;
 }
 
 export function isTextHighlight(s: Stroke): boolean {
@@ -164,8 +188,9 @@ export function isStroke(value: unknown): value is Stroke {
 		(s.note === undefined || typeof s.note === "string") &&
 		(s.sideNote === undefined || typeof s.sideNote === "string") &&
 		(s.updatedAt === undefined || (typeof s.updatedAt === "number" && Number.isFinite(s.updatedAt))) &&
-		// A stroke needs points or rectangles to be visible.
-		(s.points.length > 0 || s.rects !== undefined)
+		(s.object === undefined || isObject(s as Partial<Stroke>)) &&
+		// A stroke needs points, rectangles or an object box to be visible.
+		(s.points.length > 0 || s.rects !== undefined || s.object !== undefined)
 	);
 }
 

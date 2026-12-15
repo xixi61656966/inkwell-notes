@@ -7,7 +7,7 @@
  * stays crisp. The original PDF bytes are read, never written.
  */
 
-import { BlendMode, LineCapStyle, PDFDocument, PDFPage, rgb } from "pdf-lib";
+import { BlendMode, LineCapStyle, PDFDocument, PDFImage, PDFPage, rgb } from "pdf-lib";
 import {
 	boxForInk,
 	hexToRgb,
@@ -34,6 +34,35 @@ export interface PageGeometry {
 export interface DrawOptions {
 	/** Color for "auto" (theme colored) ink. */
 	autoColor?: string;
+	/** Text boxes and images, already embedded as pictures, by stroke id. */
+	objects?: Map<string, PDFImage>;
+}
+
+/** Turns a text box or image into PNG bytes (done by the UI, which can draw text and load images). */
+export type Rasterize = (s: Stroke) => Promise<Uint8Array | null>;
+
+/** Embeds every text box and image of `strokes` as a picture. Objects that fail are left out. */
+export async function embedObjects(
+	out: PDFDocument,
+	strokes: readonly Stroke[],
+	rasterize: Rasterize | undefined,
+	into: Map<string, PDFImage> = new Map(),
+): Promise<Map<string, PDFImage>> {
+	if (!rasterize) return into;
+	for (const s of strokes) {
+		if (!s.object || !s.box || into.has(s.id)) continue;
+		const png = await rasterize(s);
+		if (png) into.set(s.id, await out.embedPng(png));
+	}
+	return into;
+}
+
+function drawObject(page: PDFPage, s: Stroke, toPdf: ToPdf, opts: DrawOptions): void {
+	const img = opts.objects?.get(s.id);
+	const b = s.box;
+	if (!img || !b) return;
+	const box = pdfBoxOf({ x: b[0], y: b[1], w: b[2], h: b[3] }, toPdf);
+	page.drawImage(img, { x: box.x, y: box.y, width: box.w, height: box.h });
 }
 
 function colorOf(c: string, opts: DrawOptions) {
@@ -43,9 +72,19 @@ function colorOf(c: string, opts: DrawOptions) {
 
 /** Draws one surface's ink onto a PDF page: marks and see-through strokes first, then ink. */
 export function drawInkOnPage(page: PDFPage, ink: PageInk, toPdf: ToPdf, opts: DrawOptions = {}): void {
-	const under = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
-	const ordered = [...ink.strokes.filter(under), ...ink.strokes.filter((s) => !under(s))];
+	// Images under everything, then marks and see-through strokes, then ink and text boxes.
+	const image = (s: Stroke) => s.object === "image";
+	const under = (s: Stroke) => !image(s) && (s.rects !== undefined || s.opacity !== undefined);
+	const ordered = [
+		...ink.strokes.filter(image),
+		...ink.strokes.filter(under),
+		...ink.strokes.filter((s) => !image(s) && !under(s)),
+	];
 	for (const s of ordered) {
+		if (s.object) {
+			drawObject(page, s, toPdf, opts);
+			continue;
+		}
 		if (s.rects) {
 			drawMark(page, s, toPdf, opts);
 			continue;
@@ -147,10 +186,12 @@ export async function exportPdfWithInk(
 	original: Uint8Array,
 	doc: PdfInkDoc,
 	geometryOf: (page: number) => Promise<PageGeometry>,
-	opts: { margins: boolean },
+	opts: { margins: boolean; rasterize?: Rasterize },
 ): Promise<Uint8Array> {
 	const out = await PDFDocument.load(original, { ignoreEncryption: true, updateMetadata: false });
 	const count = out.getPageCount();
+	const objects = new Map<string, PDFImage>();
+	for (const key of Object.keys(doc.pages)) await embedObjects(out, doc.pages[key].strokes, opts.rasterize, objects);
 	// Back to front, so inserting blank pages does not shift pages still to do.
 	for (let n = count; n >= 1; n--) {
 		const g = await geometryOf(n);
@@ -161,12 +202,12 @@ export async function exportPdfWithInk(
 				const box = boxForInk(g.width, g.height, selectionBounds(ink.strokes), toBox(writableArea(g.width, g.height, true)));
 				if (box) growPage(page, pdfBoxOf(box, g.toPdf));
 			}
-			drawInkOnPage(page, ink, g.toPdf);
+			drawInkOnPage(page, ink, g.toPdf, { objects });
 		}
 		const blanks = doc.blanks.filter((b) => b.after === n);
 		for (let k = blanks.length - 1; k >= 0; k--) {
 			const bp = out.insertPage(n, [g.width, g.height]);
-			drawInkOnPage(bp, pageInk(doc, blankKey(blanks[k].id)), (x, y) => [x, g.height - y]);
+			drawInkOnPage(bp, pageInk(doc, blankKey(blanks[k].id)), (x, y) => [x, g.height - y], { objects });
 		}
 	}
 	return out.save();
@@ -191,15 +232,16 @@ function growPage(page: PDFPage, box: { x: number; y: number; w: number; h: numb
 export const CANVAS_PDF_WIDTH = 595;
 
 /** A one-page vector PDF of a Markdown canvas, with its paper. */
-export async function canvasToPdf(doc: InkDoc): Promise<Uint8Array> {
+export async function canvasToPdf(doc: InkDoc, rasterize?: Rasterize): Promise<Uint8Array> {
 	const s = CANVAS_PDF_WIDTH / doc.width;
 	const out = await PDFDocument.create();
+	const objects = await embedObjects(out, doc.strokes, rasterize);
 	const page = out.addPage([CANVAS_PDF_WIDTH, doc.height * s]);
 	const toPdf: ToPdf = (x, y) => [x * s, (doc.height - y) * s];
 	const paper = doc.paper;
 	const dark = paper ? paperIsDark(paper) === true : false;
 	if (paper) drawPaper(page, paper, doc.width, doc.height, s);
-	drawInkOnPage(page, doc, toPdf, { autoColor: dark ? "#ececec" : "#1e1e1e" });
+	drawInkOnPage(page, doc, toPdf, { autoColor: dark ? "#ececec" : "#1e1e1e", objects });
 	return out.save();
 }
 

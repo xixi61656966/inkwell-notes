@@ -335,8 +335,118 @@
 }
 
 .inkwell-width-button.is-style-mode .inkwell-width-line,
-.inkwell-width-button.is-eraser-mode .inkwell-width-line {
+.inkwell-width-button.is-eraser-mode .inkwell-width-line,
+.inkwell-width-button.is-font-mode .inkwell-width-line {
 	display: none;
+}
+
+/* Text box tool: the thickness button shows a letter and opens the font sizes. */
+.inkwell-font-glyph {
+	display: none;
+	font-size: 17px;
+	font-weight: 600;
+	line-height: 1;
+	color: var(--inkwell-swatch, var(--text-normal));
+	pointer-events: none;
+}
+
+.inkwell-width-button.is-font-mode .inkwell-font-glyph {
+	display: inline-block;
+}
+
+.inkwell-popover-font {
+	display: flex;
+	align-items: flex-end;
+	gap: 4px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option {
+	width: 38px;
+	height: 40px;
+	padding: 0 0 6px;
+	display: flex;
+	align-items: flex-end;
+	justify-content: center;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	border: 1px solid transparent;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option:hover {
+	background: var(--background-modifier-hover);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option.is-active {
+	border-color: var(--interactive-accent);
+	background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+}
+
+.inkwell-font-sample {
+	line-height: 1;
+	font-weight: 600;
+	color: var(--text-normal);
+	pointer-events: none;
+}
+
+/* Typing a text box: a borderless field drawn exactly where the text will be. */
+.inkwell-surface {
+	position: relative;
+}
+
+/* Zoomed canvases scroll sideways inside their card. */
+.inkwell.is-zoomed .inkwell-surface {
+	overflow-x: auto;
+	overscroll-behavior-x: contain;
+}
+
+.inkwell-zoom-badge {
+	position: absolute;
+	right: 12px;
+	bottom: 44px;
+	z-index: 6;
+	height: 26px;
+	padding: 0 10px;
+	border-radius: 13px;
+	font-size: var(--font-ui-smaller);
+	font-variant-numeric: tabular-nums;
+	color: var(--text-muted);
+	background: color-mix(in srgb, var(--background-primary) 85%, transparent);
+	backdrop-filter: blur(8px);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+	cursor: pointer;
+}
+
+.inkwell-zoom-badge:hover {
+	color: var(--text-normal);
+}
+
+.inkwell-text-editor {
+	position: absolute;
+	z-index: 5;
+	margin: 0;
+	padding: 0;
+	border: 0;
+	border-radius: 0;
+	background: transparent;
+	box-shadow: none;
+	resize: none;
+	overflow: hidden;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	pointer-events: auto;
+	outline: 1.5px dashed var(--interactive-accent);
+	outline-offset: 4px;
+	caret-color: var(--interactive-accent);
+}
+
+.inkwell-text-editor:focus,
+.inkwell-text-editor:focus-visible {
+	box-shadow: none;
+	border: 0;
+	outline: 1.5px dashed var(--interactive-accent);
+	outline-offset: 4px;
 }
 
 /* The current tool's options (color, thickness); hidden for lasso and reading. */
