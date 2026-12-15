@@ -6,7 +6,18 @@ import { filterMarks, listMarks, MARK_COLORS } from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
 import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
 import { openPdfDocument, PdfDocument } from "./pdfjs";
-import { createPdfDoc, mergePdfDocs, pageInk, pdfInkPath, PdfInkDoc, samePdfContent, withPageInk } from "./pdfModel";
+import {
+	addBlankPage,
+	blankKey,
+	createPdfDoc,
+	mergePdfDocs,
+	pageInk,
+	pdfInkPath,
+	PdfInkDoc,
+	removeBlankPage,
+	samePdfContent,
+	withPageInk,
+} from "./pdfModel";
 import type { InkwellSettings } from "./settings";
 import type { InkStore } from "./store";
 import { caretAt, roundRects, selectBetween, selectionToPageRects, TextBox, textBoxes } from "./textSelect";
@@ -37,7 +48,12 @@ const SAVE_DELAY_MS = 800;
 const SIDE_CARD_MIN_ROOM = 170;
 
 interface PageEntry {
+	/** "3" for PDF page 3, "b:<id>" for a blank page. */
+	key: string;
+	/** The PDF page number (for a blank page: the page it follows, whose size it takes). */
 	n: number;
+	/** Set for blank pages. */
+	blankId: string | null;
 	pageEl: HTMLElement;
 	/** The page's paper box (PDF.js canvas wrapper) the layer is sized to. */
 	paper: HTMLElement | null;
@@ -71,7 +87,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	private saving = false;
 	private saveTimer: number | null = null;
 	private blockedByError = false;
-	private readonly history = new PagedHistory();
+	/** Keyed by page key: "3" for PDF page 3, "b:<id>" for a blank page. */
+	private readonly history = new PagedHistory<string>();
 
 	private pdf: PdfDocument | null = null;
 	private readonly sizes = new Map<number, { width: number; height: number }>();
@@ -122,6 +139,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			textTool: true,
 			readTool: true,
 			extra: [
+				{ id: "blank", icon: "file-plus-2", label: t("insertBlankPage"), onClick: () => this.insertBlankPage() },
 				{ id: "margins", icon: "frame", label: t("pdfMargins"), onClick: () => this.toggleMargins() },
 				{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() },
 			],
@@ -137,6 +155,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 
 		// The reader resizes a page's paper box when zooming: follow it.
 		this.resize = new ResizeObserver((items) => {
+			this.sizeBlankPages();
 			for (const item of items) {
 				for (const e of this.entries.values()) if (e.paper === item.target) this.positionHost(e);
 			}
@@ -234,6 +253,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 
 	/** Loads the text runs of a page once (used by the stylus text tool). */
 	private loadText(e: PageEntry): Promise<void> {
+		if (e.blankId) e.text = []; // a blank page has no text
 		if (e.text) return Promise.resolve();
 		if (e.textLoading) return e.textLoading;
 		const pdf = this.pdf;
@@ -286,7 +306,9 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 				const n = Number(pageEl.getAttribute("data-page-number"));
 				if (!Number.isInteger(n) || n < 1) continue;
 				e = {
+					key: String(n),
 					n,
+					blankId: null,
 					pageEl,
 					paper: null,
 					host: null,
@@ -304,12 +326,128 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			if (e.visible) void this.ensureLayer(e);
 		}
 		for (const [el, e] of [...this.entries]) {
-			if (!seen.has(el)) {
+			if (!seen.has(el) && !e.blankId) {
 				this.releaseLayer(e);
 				this.intersection.unobserve(el);
 				this.entries.delete(el);
 			}
 		}
+		this.syncBlankPages();
+	}
+
+	// ----- Blank pages -----
+
+	/** Places an element for each blank page right after the PDF page it follows. */
+	private syncBlankPages(): void {
+		if (!this.intersection) return;
+		const pageByN = new Map<number, HTMLElement>();
+		for (const e of this.entries.values()) if (!e.blankId) pageByN.set(e.n, e.pageEl);
+		const wanted = new Set(this.doc.blanks.map((b) => b.id));
+		for (const [el, e] of [...this.entries]) {
+			if (e.blankId && (!wanted.has(e.blankId) || !pageByN.has(e.n))) {
+				this.releaseLayer(e, true);
+				this.intersection.unobserve(el);
+				el.remove();
+				this.entries.delete(el);
+			}
+		}
+		let anchor: HTMLElement | null = null;
+		let anchorPage = -1;
+		for (const b of this.doc.blanks) {
+			const pageEl = pageByN.get(b.after);
+			if (!pageEl) continue;
+			if (b.after !== anchorPage) {
+				anchor = pageEl;
+				anchorPage = b.after;
+			}
+			let entry = [...this.entries.values()].find((e) => e.blankId === b.id) ?? null;
+			if (!entry) {
+				const el = this.createBlankElement(b.id);
+				entry = {
+					key: blankKey(b.id),
+					n: b.after,
+					blankId: b.id,
+					pageEl: el,
+					paper: null,
+					host: null,
+					sheet: null,
+					marginMode: false,
+					layer: null,
+					visible: false,
+					text: null,
+					textLoading: null,
+				};
+				this.entries.set(el, entry);
+				this.intersection.observe(el);
+			}
+			// PDF.js may rebuild its pages; keep the blank page right after its anchor.
+			if (anchor && anchor.nextElementSibling !== entry.pageEl) anchor.after(entry.pageEl);
+			anchor = entry.pageEl;
+		}
+		this.sizeBlankPages();
+	}
+
+	private createBlankElement(id: string): HTMLElement {
+		const el = this.root.ownerDocument.createElement("div");
+		el.className = "inkwell-blank-page";
+		el.dataset.inkwellBlank = id;
+		el.createDiv({ cls: "inkwell-blank-label", text: t("blankPage") });
+		const del = el.createEl("button", {
+			cls: "inkwell-blank-delete clickable-icon",
+			attr: { "aria-label": t("removeBlankPage") },
+		});
+		setIcon(del, "x");
+		let armed: number | null = null;
+		del.addEventListener("click", (ev) => {
+			ev.stopPropagation();
+			if (armed === null) {
+				// First tap arms; a second tap within 3 s removes the page.
+				del.addClass("is-armed");
+				del.setAttribute("aria-label", t("removeBlankPageConfirm"));
+				armed = window.setTimeout(() => {
+					armed = null;
+					del.removeClass("is-armed");
+					del.setAttribute("aria-label", t("removeBlankPage"));
+				}, 3000);
+				return;
+			}
+			window.clearTimeout(armed);
+			armed = null;
+			this.removeBlank(id);
+		});
+		return el;
+	}
+
+	/** Blank pages take the size of the PDF page they follow (it changes with zoom). */
+	private sizeBlankPages(): void {
+		for (const e of this.entries.values()) {
+			if (!e.blankId) continue;
+			const page = this.entryFor(e.n);
+			const ref = page?.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR) ?? page?.pageEl;
+			if (!ref) continue;
+			const w = `${ref.clientWidth}px`;
+			const h = `${ref.clientHeight}px`;
+			if (e.pageEl.style.width !== w) e.pageEl.style.width = w;
+			if (e.pageEl.style.height !== h) e.pageEl.style.height = h;
+		}
+	}
+
+	private insertBlankPage(): void {
+		if (!this.canEdit()) return;
+		const after = this.currentPage();
+		const id = newStrokeId().replace(/[^A-Za-z0-9_-]/g, "");
+		this.doc = addBlankPage(this.doc, { id, after, createdAt: Date.now() });
+		this.markDirty();
+		this.scan();
+		const el = [...this.entries.values()].find((e) => e.blankId === id)?.pageEl;
+		el?.scrollIntoView({ block: "center" });
+	}
+
+	private removeBlank(id: string): void {
+		if (!this.canEdit()) return;
+		this.doc = removeBlankPage(this.doc, id);
+		this.markDirty();
+		this.scan();
 	}
 
 	private onIntersect(items: IntersectionObserverEntry[]): void {
@@ -323,9 +461,10 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	}
 
 	private async ensureLayer(e: PageEntry): Promise<void> {
-		const paper = e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR);
+		// A blank page is its own paper; a PDF page's paper is PDF.js's canvas wrapper.
+		const paper = e.blankId ? e.pageEl : e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR);
 		if (!paper) return; // not rendered yet; the next DOM change brings us back
-		const margins = this.margins;
+		const margins = this.margins && !e.blankId;
 		// Normally inside the paper box, so PDF.js's live zoom transforms move the ink too
 		// and it shares a compositing group with the PDF canvas (for multiply). With
 		// writable margins it sits on the page element (which does not clip) around the paper.
@@ -365,7 +504,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			this.layerEntry.set(layer, e);
 			e.layer = layer;
 			e.marginMode = margins;
-			layer.setInk(pageInk(this.doc, e.n), false);
+			layer.setInk(pageInk(this.doc, e.key), false);
 		}
 		this.positionHost(e);
 		if (this.toolbar.tool === "text") void this.loadText(e);
@@ -429,14 +568,19 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.scan();
 	}
 
+	/** The entry of PDF page `n` (not a blank page). */
 	private entryFor(n: number): PageEntry | null {
-		for (const e of this.entries.values()) if (e.n === n) return e;
+		return this.entryForKey(String(n));
+	}
+
+	private entryForKey(key: string): PageEntry | null {
+		for (const e of this.entries.values()) if (e.key === key) return e;
 		return null;
 	}
 
 	/** The page in the middle of the reader's viewport. */
 	private currentPage(): number {
-		const list = [...this.entries.values()].sort((a, b) => a.n - b.n);
+		const list = [...this.entries.values()].filter((e) => !e.blankId).sort((a, b) => a.n - b.n);
 		if (list.length === 0) return 1;
 		const sc = this.scroller();
 		if (!sc) return list[0].n;
@@ -463,9 +607,9 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	onStroke(layer: InkLayer, stroke: Stroke): void {
 		const e = this.layerEntry.get(layer);
 		if (!e) return;
-		const r = addStrokes(pageInk(this.doc, e.n), [stroke]);
-		this.history.record(e.n, { kind: "add", strokes: r.added });
-		this.doc = withPageInk(this.doc, e.n, r.doc);
+		const r = addStrokes(pageInk(this.doc, e.key), [stroke]);
+		this.history.record(e.key, { kind: "add", strokes: r.added });
+		this.doc = withPageInk(this.doc, e.key, r.doc);
 		this.markDirty();
 		layer.acceptStroke(r.doc, r.added);
 		if (stroke.rects) this.refreshPanel();
@@ -475,17 +619,17 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const e = this.layerEntry.get(layer);
 		if (!e) return;
 		const ink = eraseStrokes(
-			pageInk(this.doc, e.n),
+			pageInk(this.doc, e.key),
 			strokes.map((s) => s.id),
 		);
-		this.doc = withPageInk(this.doc, e.n, ink);
+		this.doc = withPageInk(this.doc, e.key, ink);
 		layer.setInk(ink);
 	}
 
 	onEraseEnd(layer: InkLayer, erased: Stroke[]): void {
 		const e = this.layerEntry.get(layer);
 		if (!e) return;
-		this.history.record(e.n, { kind: "erase", strokes: erased });
+		this.history.record(e.key, { kind: "erase", strokes: erased });
 		this.markDirty();
 		if (erased.some((s) => s.rects)) this.refreshPanel();
 	}
@@ -493,9 +637,9 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	applyEdit(layer: InkLayer, op: Op): PageInk {
 		const e = this.layerEntry.get(layer);
 		if (!e) return layer.getInk();
-		const r = applyOp(pageInk(this.doc, e.n), op);
-		this.history.record(e.n, r.op);
-		this.doc = withPageInk(this.doc, e.n, r.doc);
+		const r = applyOp(pageInk(this.doc, e.key), op);
+		this.history.record(e.key, r.op);
+		this.doc = withPageInk(this.doc, e.key, r.doc);
 		this.markDirty();
 		this.refreshPanel();
 		return r.doc;
@@ -583,7 +727,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		};
 		if (style !== "highlight") mark.style = style;
 		const r = addStrokes(pageInk(this.doc, page), [mark]);
-		this.history.record(page, { kind: "add", strokes: r.added });
+		this.history.record(String(page), { kind: "add", strokes: r.added });
 		this.doc = withPageInk(this.doc, page, r.doc);
 		this.markDirty();
 		const layer = this.entryFor(page)?.layer;
@@ -806,7 +950,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const before = this.editBefore;
 		this.editBefore = null;
 		if (before && after && versionOf(after) !== versionOf(before)) {
-			this.history.record(page, { kind: "update", before: [before], after: [after] });
+			this.history.record(String(page), { kind: "update", before: [before], after: [after] });
 			this.updateToolbar();
 		}
 		this.entryFor(page)?.layer?.setEmphasis(null);
@@ -839,8 +983,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.editBefore = null;
 		this.closeEditor();
 		if (!mark) return;
-		this.history.record(page, { kind: "erase", strokes: [mark] });
-		this.applyPageInk(page, eraseStrokes(pageInk(this.doc, page), [id]));
+		this.history.record(String(page), { kind: "erase", strokes: [mark] });
+		this.applyPageInk(String(page), eraseStrokes(pageInk(this.doc, page), [id]));
 	}
 
 	private hoverMark(hit: { page: number; mark: Stroke } | null): void {
@@ -1023,9 +1167,9 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		});
 	}
 
-	private applyPageInk(n: number, ink: PageInk): void {
-		this.doc = withPageInk(this.doc, n, ink);
-		const e = this.entryFor(n);
+	private applyPageInk(key: string, ink: PageInk): void {
+		this.doc = withPageInk(this.doc, key, ink);
+		const e = this.entryForKey(key);
 		if (e?.layer) e.layer.setInk(ink);
 		else e?.pageEl.scrollIntoView({ block: "center" });
 		this.markDirty();
@@ -1053,9 +1197,9 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const ink = pageInk(this.doc, n);
 		if (ink.strokes.length === 0) return;
 		const all = [...ink.strokes];
-		this.history.record(n, { kind: "erase", strokes: all });
+		this.history.record(String(n), { kind: "erase", strokes: all });
 		this.applyPageInk(
-			n,
+			String(n),
 			eraseStrokes(
 				ink,
 				all.map((s) => s.id),
@@ -1111,8 +1255,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.doc = next;
 		for (const e of this.entries.values()) {
 			if (!e.layer) continue;
-			const b = pageInk(next, e.n);
-			if (!sameInk(pageInk(before, e.n), b)) e.layer.setInk(b);
+			const b = pageInk(next, e.key);
+			if (!sameInk(pageInk(before, e.key), b)) e.layer.setInk(b);
 		}
 		const ed = this.editor;
 		if (ed) {
@@ -1124,6 +1268,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			}
 		}
 		this.refreshPanel();
+		// Blank pages may have been added or removed on another device.
+		if (JSON.stringify(before.blanks) !== JSON.stringify(next.blanks)) this.scan();
 	}
 
 	/** Called by the plugin when the ink file changed on disk (sync, another pane, or our own save). */

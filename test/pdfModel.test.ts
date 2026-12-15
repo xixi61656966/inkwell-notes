@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { InkFormatError, Stroke } from "../src/model";
 import {
+	addBlankPage,
+	blankKey,
+	removeBlankPage,
 	createPdfDoc,
 	hashPath,
 	mergePdfDocs,
@@ -60,6 +63,38 @@ describe("PDF ink document", () => {
 		expect(pageInk(m, 2).deleted).toEqual(["p2"]);
 		expect(samePdfContent(m, mergePdfDocs(erasedOnB, a))).toBe(true);
 		expect(samePdfContent(mergePdfDocs(m, m), m)).toBe(true);
+	});
+});
+
+describe("blank pages", () => {
+	it("round-trip with their ink and stay ordered by position", () => {
+		let d = createPdfDoc("a.pdf");
+		d = addBlankPage(d, { id: "late", after: 5, createdAt: 2 });
+		d = addBlankPage(d, { id: "early", after: 2, createdAt: 9 });
+		d = withPageInk(d, blankKey("early"), { strokes: [stroke("s")], deleted: [] });
+		expect(d.blanks.map((b) => b.id)).toEqual(["early", "late"]);
+		const back = parsePdfDoc(serializePdfDoc(d));
+		expect(back).toEqual(d);
+		expect(pageInk(back, "b:early").strokes).toHaveLength(1);
+	});
+
+	it("merge additions from both devices and keep removals", () => {
+		const base = addBlankPage(createPdfDoc("a.pdf"), { id: "x", after: 1, createdAt: 1 });
+		const a = addBlankPage(base, { id: "y", after: 3, createdAt: 2 });
+		const b = removeBlankPage(base, "x");
+		const m = mergePdfDocs(a, b);
+		expect(m.blanks.map((p) => p.id)).toEqual(["y"]);
+		expect(m.blanksDeleted).toEqual(["x"]);
+		expect(samePdfContent(m, mergePdfDocs(b, a))).toBe(true);
+		// A removed page does not come back when re-added by a stale copy.
+		expect(addBlankPage(m, { id: "x", after: 1, createdAt: 1 }).blanks.map((p) => p.id)).toEqual(["y"]);
+	});
+
+	it("reads files from before blank pages existed", () => {
+		const old = JSON.stringify({ format: "inkwell-pdf", version: 1, pdf: "a.pdf", pages: {} });
+		const d = parsePdfDoc(old);
+		expect(d.blanks).toEqual([]);
+		expect(d.blanksDeleted).toEqual([]);
 	});
 });
 

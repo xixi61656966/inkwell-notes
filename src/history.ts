@@ -171,14 +171,14 @@ export class History {
  * Undo/redo across several pages (a PDF): one timeline, each step tied to the
  * page it happened on.
  */
-export class PagedHistory {
-	private readonly pages = new Map<number, History>();
-	private undoOrder: number[] = [];
-	private redoOrder: number[] = [];
+export class PagedHistory<K extends string | number = number> {
+	private readonly pages = new Map<K, History>();
+	private undoOrder: K[] = [];
+	private redoOrder: K[] = [];
 
 	constructor(private readonly limit = 300) {}
 
-	private historyFor(page: number): History {
+	private historyFor(page: K): History {
 		let h = this.pages.get(page);
 		if (!h) {
 			h = new History(this.limit);
@@ -187,7 +187,7 @@ export class PagedHistory {
 		return h;
 	}
 
-	record(page: number, op: Op): void {
+	record(page: K, op: Op): void {
 		if (opIsEmpty(op)) return;
 		for (const h of this.pages.values()) h.clearRedo();
 		this.redoOrder = [];
@@ -205,9 +205,9 @@ export class PagedHistory {
 	}
 
 	/** Undoes the latest step; returns the page it touched and that page's new ink. */
-	undo(inkOf: (page: number) => PageInk, makeId?: () => string): { page: number; ink: PageInk } | null {
+	undo(inkOf: (page: K) => PageInk, makeId?: () => string): { page: K; ink: PageInk } | null {
 		while (this.undoOrder.length > 0) {
-			const page = this.undoOrder.pop() as number;
+			const page = this.undoOrder.pop() as K;
 			const ink = this.historyFor(page).undo(inkOf(page), makeId);
 			if (ink) {
 				this.redoOrder.push(page);
@@ -217,9 +217,9 @@ export class PagedHistory {
 		return null;
 	}
 
-	redo(inkOf: (page: number) => PageInk, makeId?: () => string): { page: number; ink: PageInk } | null {
+	redo(inkOf: (page: K) => PageInk, makeId?: () => string): { page: K; ink: PageInk } | null {
 		while (this.redoOrder.length > 0) {
-			const page = this.redoOrder.pop() as number;
+			const page = this.redoOrder.pop() as K;
 			const ink = this.historyFor(page).redo(inkOf(page), makeId);
 			if (ink) {
 				this.undoOrder.push(page);

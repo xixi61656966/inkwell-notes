@@ -909,6 +909,59 @@
 	border-color: rgba(255, 255, 255, 0.2);
 }
 
+/* Blank pages inserted between PDF pages. */
+.inkwell-blank-page {
+	position: relative;
+	flex-shrink: 0;
+	box-sizing: content-box;
+	margin: 8px auto;
+	background: #ffffff;
+	box-shadow: var(--pdf-shadow, 0 1px 4px rgba(0, 0, 0, 0.25));
+}
+
+.inkwell-margins .inkwell-blank-page {
+	margin-top: var(--inkwell-page-gap, 120px);
+	margin-bottom: var(--inkwell-page-gap, 120px);
+}
+
+.theme-dark .pdf-container.mod-themed .inkwell-blank-page {
+	background: var(--pdf-page-background, #1e1e1e);
+}
+
+.inkwell-blank-label {
+	position: absolute;
+	top: 6px;
+	left: 10px;
+	font-size: var(--font-ui-smaller);
+	color: rgba(60, 90, 140, 0.45);
+	pointer-events: none;
+}
+
+.inkwell-blank-page .inkwell-blank-delete {
+	position: absolute;
+	z-index: 2;
+	top: 4px;
+	right: 4px;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	opacity: 0.5;
+}
+
+.inkwell-blank-page .inkwell-blank-delete:hover,
+.inkwell-blank-page .inkwell-blank-delete.is-armed {
+	opacity: 1;
+}
+
+.inkwell-blank-page .inkwell-blank-delete.is-armed {
+	color: var(--text-error);
+	background: rgba(var(--color-red-rgb, 224, 62, 62), 0.15);
+}
+
+.inkwell-hidden .inkwell-blank-page {
+	display: none;
+}
+
 .inkwell-over-mark .page .textLayer {
 	cursor: pointer;
 }
