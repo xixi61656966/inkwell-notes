@@ -12,11 +12,54 @@ import { compareStrokes, newStrokeId, PageInk, Stroke, versionOf } from "./model
 export type Op =
 	| { kind: "add"; strokes: Stroke[] }
 	| { kind: "erase"; strokes: Stroke[] }
-	/** An edit of one mark (style, color, notes): its version before and after. */
-	| { kind: "update"; before: Stroke; after: Stroke };
+	/**
+	 * Edits of existing strokes (moved, resized, recolored; a mark's notes): their
+	 * versions before and after, in the same order.
+	 */
+	| { kind: "update"; before: Stroke[]; after: Stroke[] };
 
 function opIsEmpty(op: Op): boolean {
-	return op.kind === "update" ? false : op.strokes.length === 0;
+	return op.kind === "update" ? op.after.length === 0 : op.strokes.length === 0;
+}
+
+/** Replaces several strokes; returns the versions actually stored (erased ones are skipped). */
+export function replaceStrokes<T extends PageInk>(doc: T, next: readonly Stroke[]): { doc: T; stored: Stroke[] } {
+	let d = doc;
+	const stored: Stroke[] = [];
+	for (const s of next) {
+		const r = replaceStroke(d, s);
+		d = r.doc;
+		if (r.stored) stored.push(r.stored);
+	}
+	return { doc: d, stored };
+}
+
+/**
+ * Applies an edit to a surface's ink and returns the result plus the op as it
+ * should be recorded for undo (with the ids and versions actually stored).
+ */
+export function applyOp<T extends PageInk>(doc: T, op: Op): { doc: T; op: Op } {
+	if (op.kind === "add") {
+		const r = addStrokes(doc, op.strokes);
+		return { doc: r.doc, op: { kind: "add", strokes: r.added } };
+	}
+	if (op.kind === "erase") {
+		const present = new Set(doc.strokes.map((s) => s.id));
+		const strokes = op.strokes.filter((s) => present.has(s.id));
+		return {
+			doc: eraseStrokes(
+				doc,
+				strokes.map((s) => s.id),
+			),
+			op: { kind: "erase", strokes },
+		};
+	}
+	const r = replaceStrokes(doc, op.after);
+	const kept = new Set(r.stored.map((s) => s.id));
+	return {
+		doc: r.doc,
+		op: { kind: "update", before: op.before.filter((s) => kept.has(s.id)), after: r.stored },
+	};
 }
 
 /**
@@ -108,7 +151,7 @@ export class History {
 	}
 
 	private applyForward<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
-		if (op.kind === "update") return replaceStroke(doc, op.after).doc;
+		if (op.kind === "update") return replaceStrokes(doc, op.after).doc;
 		if (op.kind === "erase") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;
@@ -116,7 +159,7 @@ export class History {
 	}
 
 	private applyInverse<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
-		if (op.kind === "update") return replaceStroke(doc, op.before).doc;
+		if (op.kind === "update") return replaceStrokes(doc, op.before).doc;
 		if (op.kind === "add") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;

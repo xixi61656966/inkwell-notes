@@ -1,5 +1,5 @@
 import { App, Component, FileView, Notice, setIcon, TFile } from "obsidian";
-import { addStrokes, eraseStrokes, PagedHistory, replaceStroke } from "./history";
+import { addStrokes, applyOp, eraseStrokes, Op, PagedHistory, replaceStroke } from "./history";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
 import { filterMarks, listMarks, MARK_COLORS } from "./marks";
@@ -115,7 +115,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			extra: [{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() }],
 		});
 		this.addChild(this.toolbar);
-		this.toolbar.onToolChange = (tool) => this.onToolChange(tool);
+		this.register(this.toolbar.onToolChange((tool) => this.onToolChange(tool)));
 		this.onToolChange(this.toolbar.tool);
 
 		this.host.attachView(this);
@@ -397,6 +397,21 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.history.record(e.n, { kind: "erase", strokes: erased });
 		this.markDirty();
 		if (erased.some((s) => s.rects)) this.refreshPanel();
+	}
+
+	applyEdit(layer: InkLayer, op: Op): PageInk {
+		const e = this.layerEntry.get(layer);
+		if (!e) return layer.getInk();
+		const r = applyOp(pageInk(this.doc, e.n), op);
+		this.history.record(e.n, r.op);
+		this.doc = withPageInk(this.doc, e.n, r.doc);
+		this.markDirty();
+		this.refreshPanel();
+		return r.doc;
+	}
+
+	floatingContainer(): HTMLElement {
+		return this.uiEl;
 	}
 
 	// ----- Tools -----
@@ -696,7 +711,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const before = this.editBefore;
 		this.editBefore = null;
 		if (before && after && versionOf(after) !== versionOf(before)) {
-			this.history.record(page, { kind: "update", before, after });
+			this.history.record(page, { kind: "update", before: [before], after: [after] });
 			this.updateToolbar();
 		}
 		this.entryFor(page)?.layer?.setEmphasis(null);

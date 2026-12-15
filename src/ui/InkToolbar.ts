@@ -119,6 +119,7 @@ export class InkToolbar extends Component {
 			this.buttons.text = this.makeButton(bar, "text-select", t("textHighlight"), () => this.setTool("text"));
 		}
 		this.buttons.eraser = this.makeButton(bar, "eraser", t("eraser"), () => this.setTool("eraser"));
+		this.buttons.lasso = this.makeButton(bar, "lasso", t("lasso"), () => this.setTool("lasso"));
 		bar.createDiv({ cls: "inkwell-sep" });
 
 		const colorBtn = this.makeButton(bar, null, t("color"), () => this.togglePopover("color", colorBtn));
@@ -199,7 +200,12 @@ export class InkToolbar extends Component {
 	/** The pen or highlighter whose color and width the toolbar shows. */
 	get drawTool(): DrawTool {
 		if (this.tool === "text") return "highlighter";
-		return this.tool === "eraser" || this.tool === "read" ? this.lastDrawTool : this.tool;
+		return this.tool === "pen" || this.tool === "highlighter" ? this.tool : this.lastDrawTool;
+	}
+
+	/** Colors offered for recoloring a lasso selection. */
+	paletteColors(): string[] {
+		return [AUTO_COLOR, ...this.host.settings.palette];
 	}
 
 	/** Select a tool from outside (e.g. back to reading after a gesture). */
@@ -218,11 +224,16 @@ export class InkToolbar extends Component {
 		if (tool === "pen" || tool === "highlighter") this.lastDrawTool = tool;
 		this.closePopover();
 		this.refresh();
-		this.onToolChange?.(tool);
+		for (const fn of [...this.toolListeners]) fn(tool);
 	}
 
-	/** Called whenever the tool changes (the PDF view prepares text for the text tool). */
-	onToolChange: ((tool: Tool) => void) | null = null;
+	private readonly toolListeners = new Set<(tool: Tool) => void>();
+
+	/** Calls `fn` whenever the tool changes; returns a function that stops it. */
+	onToolChange(fn: (tool: Tool) => void): () => void {
+		this.toolListeners.add(fn);
+		return () => this.toolListeners.delete(fn);
+	}
 
 	/** Color and style for new text marks. */
 	markStyle(): { color: string; style: MarkStyle } {
@@ -265,7 +276,7 @@ export class InkToolbar extends Component {
 	/** Re-reads colors and widths from settings (after they change elsewhere). */
 	refresh(): void {
 		if (!this.buttons.pen) return;
-		for (const tool of ["read", "pen", "highlighter", "text", "eraser"] as const) {
+		for (const tool of ["read", "pen", "highlighter", "text", "eraser", "lasso"] as const) {
 			this.buttons[tool]?.toggleClass("is-active", this.tool === tool);
 		}
 		const tool = this.drawTool;

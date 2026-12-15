@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addStrokes, eraseStrokes, History, PagedHistory, replaceStroke } from "../src/history";
+import { addStrokes, applyOp, eraseStrokes, History, PagedHistory, replaceStroke } from "../src/history";
 import { createDoc, InkDoc, mergeDocs, PageInk, Stroke } from "../src/model";
 
 describe("editing marks", () => {
@@ -23,7 +23,7 @@ describe("editing marks", () => {
 		const h = new History();
 		const doc = addStrokes(createDoc(600), [mark]).doc;
 		const r = replaceStroke(doc, { ...mark, color: "#1a5cff" }, 100);
-		h.record({ kind: "update", before: doc.strokes[0], after: r.stored! });
+		h.record({ kind: "update", before: [doc.strokes[0]], after: [r.stored!] });
 		const undone = h.undo(r.doc)!;
 		expect(undone.strokes[0].color).toBe("#ffb300");
 		// The other device still has the blue version; the undo must win.
@@ -31,6 +31,49 @@ describe("editing marks", () => {
 		const redone = h.redo(undone)!;
 		expect(redone.strokes[0].color).toBe("#1a5cff");
 		expect(mergeDocs(redone, undone).strokes[0].color).toBe("#1a5cff");
+	});
+});
+
+describe("applyOp", () => {
+	it("adds, updates several strokes, and erases, reporting what really happened", () => {
+		let doc: PageInk = { strokes: [], deleted: [] };
+		const a = stroke("a", 1);
+		const b = stroke("b", 2);
+		let r = applyOp(doc, { kind: "add", strokes: [a, b] });
+		doc = r.doc;
+		expect(ids(doc as InkDoc)).toEqual(["a", "b"]);
+
+		const moved = [
+			{ ...a, points: [5, 5, 0.5] },
+			{ ...b, points: [6, 6, 0.5] },
+		];
+		r = applyOp(doc, { kind: "update", before: [a, b], after: moved });
+		doc = r.doc;
+		expect(doc.strokes.map((s) => s.points[0])).toEqual([5, 6]);
+		expect(r.op.kind === "update" && r.op.after.every((s) => s.updatedAt !== undefined)).toBe(true);
+
+		r = applyOp(doc, { kind: "erase", strokes: [a, stroke("ghost")] });
+		expect(ids(r.doc as InkDoc)).toEqual(["b"]);
+		// Only strokes that existed are recorded, so undo does not invent "ghost".
+		expect(r.op.kind === "erase" && r.op.strokes.map((s) => s.id)).toEqual(["a"]);
+	});
+
+	it("undoes a multi-stroke update in one step", () => {
+		const h = new History();
+		const a = stroke("a", 1);
+		const b = stroke("b", 2);
+		let doc = addStrokes(createDoc(600), [a, b]).doc;
+		const r = applyOp(doc, {
+			kind: "update",
+			before: [a, b],
+			after: [
+				{ ...a, color: "#ff0000" },
+				{ ...b, color: "#ff0000" },
+			],
+		});
+		h.record(r.op);
+		doc = h.undo(r.doc)!;
+		expect(doc.strokes.map((s) => s.color)).toEqual(["auto", "auto"]);
 	});
 });
 

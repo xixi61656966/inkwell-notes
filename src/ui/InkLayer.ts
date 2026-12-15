@@ -1,5 +1,20 @@
-import { Component } from "obsidian";
+import { Component, setIcon } from "obsidian";
 import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
+import type { Op } from "../history";
+import { t } from "../i18n";
+import {
+	Bounds,
+	cloneStrokes,
+	cornerScale,
+	IDENTITY,
+	inkClipboard,
+	isIdentity,
+	selectionBounds,
+	setInkClipboard,
+	strokesInLasso,
+	Transform,
+	transformStroke,
+} from "../lasso";
 import { InputRouter, PointerAction } from "../input";
 import { MARK_FILL_OPACITY } from "../marks";
 import { MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
@@ -35,10 +50,17 @@ export interface InkLayerHost {
 	): void;
 	/** Mouse hovering (no button pressed) at (x, y) in logical units, or null when it leaves. */
 	onHover?(layer: InkLayer, x: number | null, y: number | null): void;
+	/**
+	 * Applies an edit made on this layer (lasso move, recolor, paste, delete...):
+	 * the host stores it, records it for undo, saves, and returns the new ink.
+	 */
+	applyEdit(layer: InkLayer, op: Op): PageInk;
+	/** Positioned element over the surface where floating controls (the lasso bar) go. */
+	floatingContainer(): HTMLElement;
 }
 
 interface ActivePointer {
-	action: PointerAction | "select";
+	action: PointerAction | "select" | "lasso";
 	startX: number;
 	startY: number;
 	moved: boolean;
@@ -86,6 +108,15 @@ export class InkLayer extends Component {
 	/** A mark drawn with an outline (hovered, or open in the editor). */
 	private emphasis: string | null = null;
 
+	// Lasso
+	private lassoPath: number[] | null = null;
+	private readonly selected = new Set<string>();
+	private selBounds: Bounds | null = null;
+	private selDrag: { pointerId: number; mode: "move" | "scale"; sx: number; sy: number; t: Transform } | null = null;
+	private bar: HTMLElement | null = null;
+	/** Where a tap without a selection happened (to paste there). */
+	private pasteAt: { x: number; y: number } | null = null;
+
 	constructor(
 		parent: HTMLElement,
 		private readonly host: InkLayerHost,
@@ -118,9 +149,30 @@ export class InkLayer extends Component {
 		this.registerDomEvent(c, "pointerleave", (e) => {
 			if (e.pointerType === "mouse") this.host.onHover?.(this, null, null);
 		});
+		// Leaving the lasso tool drops the selection.
+		this.register(
+			this.host.toolbar.onToolChange((tool) => {
+				if (tool !== "lasso") this.clearSelection();
+			}),
+		);
+		this.registerDomEvent(c.ownerDocument, "keydown", (e) => {
+			if (this.selected.size === 0 && !this.bar) return;
+			const t = e.target as HTMLElement | null;
+			if (t && (t.matches("input, textarea") || t.isContentEditable)) return;
+			if (e.key === "Escape") {
+				this.clearSelection();
+			} else if ((e.key === "Delete" || e.key === "Backspace") && this.selected.size) {
+				this.deleteSelection();
+			} else {
+				return;
+			}
+			e.preventDefault();
+			e.stopPropagation();
+		});
 	}
 
 	onunload(): void {
+		this.removeBar();
 		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
 		this.frame = null;
 		// Release bitmap memory right away (matters for long PDFs).
@@ -137,6 +189,14 @@ export class InkLayer extends Component {
 
 	setInk(ink: PageInk, repaint = true): void {
 		this.ink = ink;
+		// Keep only selected strokes that still exist (undo, sync or the eraser may remove them).
+		if (this.selected.size) {
+			const live = new Set(ink.strokes.map((s) => s.id));
+			for (const id of [...this.selected]) if (!live.has(id)) this.selected.delete(id);
+			this.selBounds = selectionBounds(this.selectedStrokes());
+			if (this.selected.size === 0) this.removeBar();
+			else if (!this.selDrag) this.showBar();
+		}
 		if (repaint) this.redraw();
 	}
 
@@ -272,11 +332,12 @@ export class InkLayer extends Component {
 		const live = new Set<string>();
 		// Text marks and see-through strokes (highlighter) first, so ink stays crisp on top of them.
 		const underneath = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
+		// Selected strokes are drawn on top in present(), where they can move with the drag.
 		for (const s of this.ink.strokes) {
 			live.add(s.id);
-			if (underneath(s)) this.fillStroke(ctx, s, true);
+			if (underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
 		}
-		for (const s of this.ink.strokes) if (!underneath(s)) this.fillStroke(ctx, s, true);
+		for (const s of this.ink.strokes) if (!underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
 		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
 	}
 
@@ -289,6 +350,24 @@ export class InkLayer extends Component {
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
 		ctx.drawImage(this.base, 0, 0);
+		if (this.selected.size) this.presentSelection(ctx);
+		if (this.lassoPath && this.lassoPath.length >= 4) {
+			this.applyTransform(ctx);
+			const p = this.lassoPath;
+			const k = this.scale || 1;
+			ctx.save();
+			ctx.beginPath();
+			ctx.moveTo(p[0], p[1]);
+			for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+			ctx.strokeStyle = this.accentColor();
+			ctx.lineWidth = 1.5 / k;
+			ctx.setLineDash([6 / k, 4 / k]);
+			ctx.stroke();
+			ctx.globalAlpha = 0.06;
+			ctx.fillStyle = this.accentColor();
+			ctx.fill();
+			ctx.restore();
+		}
 		if (this.drawing) {
 			this.applyTransform(ctx);
 			this.fillStroke(ctx, this.drawing.stroke, false);
@@ -310,6 +389,40 @@ export class InkLayer extends Component {
 				ctx.restore();
 			}
 		}
+	}
+
+	private accentColor(): string {
+		return getComputedStyle(this.canvas).getPropertyValue("--interactive-accent").trim() || "#7c5cff";
+	}
+
+	/** Selected strokes (moved/resized live while dragging), their box and the resize handle. */
+	private presentSelection(ctx: CanvasRenderingContext2D): void {
+		const t = this.selDrag?.t ?? IDENTITY;
+		this.applyTransform(ctx);
+		for (const s of this.selectedStrokes()) {
+			this.fillStroke(ctx, isIdentity(t) ? s : transformStroke(s, t), isIdentity(t));
+		}
+		const b = this.selBounds;
+		if (!b) return;
+		const k = this.scale || 1;
+		const pad = 6 / k;
+		const x = t.ox + (b.x - t.ox) * t.scale + t.dx - pad;
+		const y = t.oy + (b.y - t.oy) * t.scale + t.dy - pad;
+		const w = b.w * t.scale + 2 * pad;
+		const h = b.h * t.scale + 2 * pad;
+		ctx.save();
+		ctx.strokeStyle = this.accentColor();
+		ctx.lineWidth = 1.5 / k;
+		ctx.setLineDash([6 / k, 4 / k]);
+		ctx.strokeRect(x, y, w, h);
+		// Resize handle at the bottom-right corner.
+		ctx.setLineDash([]);
+		ctx.fillStyle = "#fff";
+		ctx.beginPath();
+		ctx.arc(x + w, y + h, 7 / k, 0, Math.PI * 2);
+		ctx.fill();
+		ctx.stroke();
+		ctx.restore();
 	}
 
 	private schedulePresent(): void {
@@ -356,6 +469,7 @@ export class InkLayer extends Component {
 		toolbar.closePopover();
 		// With the text tool, what would draw selects text instead (the pen's eraser end still erases).
 		if (action === "draw" && toolbar.tool === "text") action = this.host.onTextSelect ? "select" : "ignore";
+		if (action === "draw" && toolbar.tool === "lasso") action = "lasso";
 		// Only one pointer draws, erases or selects at a time.
 		if (action !== "scroll" && action !== "ignore" && this.busyWithOther()) action = "ignore";
 
@@ -378,7 +492,9 @@ export class InkLayer extends Component {
 			// Not fatal: capture can fail for synthetic events.
 		}
 
-		if (action === "select") {
+		if (action === "lasso") {
+			this.lassoDown(e.pointerId, x, y);
+		} else if (action === "select") {
 			this.host.onTextSelect?.(this, "start", x, y, { clientX: e.clientX, clientY: e.clientY, moved: false });
 		} else if (action === "draw") {
 			const kind = toolbar.drawTool;
@@ -405,7 +521,9 @@ export class InkLayer extends Component {
 	/** True if another pointer is already drawing, erasing or selecting. */
 	private busyWithOther(): boolean {
 		if (this.drawing) return true;
-		for (const a of this.active.values()) if (a.action === "erase" || a.action === "select") return true;
+		for (const a of this.active.values()) {
+			if (a.action === "erase" || a.action === "select" || a.action === "lasso") return true;
+		}
 		return false;
 	}
 
@@ -420,6 +538,11 @@ export class InkLayer extends Component {
 		}
 		e.preventDefault();
 		if (Math.hypot(e.clientX - a.startX, e.clientY - a.startY) > 4) a.moved = true;
+		if (a.action === "lasso") {
+			const { x, y } = this.toLogical(e);
+			this.lassoMove(x, y);
+			return;
+		}
 		if (a.action === "select") {
 			const { x, y } = this.toLogical(e);
 			this.host.onTextSelect?.(this, "move", x, y, { clientX: e.clientX, clientY: e.clientY, moved: a.moved });
@@ -469,7 +592,10 @@ export class InkLayer extends Component {
 		this.active.delete(e.pointerId);
 		if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
 
-		if (a.action === "select") {
+		if (a.action === "lasso") {
+			const { x, y } = this.toLogical(e);
+			this.lassoUp(x, y, a.moved, e.type === "pointercancel");
+		} else if (a.action === "select") {
 			const { x, y } = this.toLogical(e);
 			// A cancelled gesture (e.g. the system took over) only clears the preview.
 			if (e.type === "pointercancel") this.setPreview(null);
@@ -488,6 +614,223 @@ export class InkLayer extends Component {
 			this.erased = [];
 			if (erased.length) this.host.onEraseEnd(this, erased);
 		}
+	}
+
+	// ----- Lasso -----
+
+	private selectedStrokes(): Stroke[] {
+		return this.ink.strokes.filter((s) => this.selected.has(s.id));
+	}
+
+	/** Drops the lasso selection (and its bar). */
+	clearSelection(repaint = true): void {
+		this.pasteAt = null;
+		this.removeBar();
+		if (this.selected.size === 0 && !this.lassoPath) return;
+		this.selected.clear();
+		this.selBounds = null;
+		this.lassoPath = null;
+		if (repaint) this.redraw();
+	}
+
+	private select(ids: string[]): void {
+		this.selected.clear();
+		for (const id of ids) this.selected.add(id);
+		this.selBounds = selectionBounds(this.selectedStrokes());
+		this.redraw();
+		this.showBar();
+	}
+
+	private lassoDown(pointerId: number, x: number, y: number): void {
+		this.removeBar();
+		this.pasteAt = null;
+		const b = this.selBounds;
+		if (b && this.selected.size) {
+			const k = this.scale || 1;
+			const pad = 6 / k;
+			const hx = b.x + b.w + pad;
+			const hy = b.y + b.h + pad;
+			if (Math.hypot(x - hx, y - hy) <= 18 / k) {
+				this.selDrag = { pointerId, mode: "scale", sx: x, sy: y, t: IDENTITY };
+				return;
+			}
+			if (x >= b.x - pad && x <= b.x + b.w + pad && y >= b.y - pad && y <= b.y + b.h + pad) {
+				this.selDrag = { pointerId, mode: "move", sx: x, sy: y, t: IDENTITY };
+				return;
+			}
+		}
+		this.clearSelection();
+		this.lassoPath = [x, y];
+	}
+
+	private lassoMove(x: number, y: number): void {
+		const d = this.selDrag;
+		const b = this.selBounds;
+		if (d && b) {
+			d.t =
+				d.mode === "move"
+					? { dx: x - d.sx, dy: y - d.sy, scale: 1, ox: 0, oy: 0 }
+					: { dx: 0, dy: 0, scale: cornerScale(b, x - d.sx, y - d.sy), ox: b.x, oy: b.y };
+			this.schedulePresent();
+			return;
+		}
+		const p = this.lassoPath;
+		if (!p) return;
+		const n = p.length;
+		if (Math.hypot(x - p[n - 2], y - p[n - 1]) >= 2 / (this.scale || 1)) {
+			p.push(x, y);
+			this.schedulePresent();
+		}
+	}
+
+	private lassoUp(x: number, y: number, moved: boolean, cancelled: boolean): void {
+		const d = this.selDrag;
+		if (d) {
+			this.selDrag = null;
+			if (!cancelled && !isIdentity(d.t)) {
+				const before = this.selectedStrokes();
+				this.commitEdit({ kind: "update", before, after: before.map((s) => transformStroke(s, d.t)) });
+			} else {
+				this.schedulePresent();
+			}
+			this.showBar();
+			return;
+		}
+		const path = this.lassoPath;
+		this.lassoPath = null;
+		if (cancelled || !path) {
+			this.schedulePresent();
+			return;
+		}
+		if (!moved || path.length < 6) {
+			// A tap: offer to paste here if something was copied.
+			this.schedulePresent();
+			if (inkClipboard().length) {
+				this.pasteAt = { x, y };
+				this.showBar();
+			}
+			return;
+		}
+		const picked = strokesInLasso(this.ink.strokes, path);
+		if (picked.length === 0) {
+			this.schedulePresent();
+			return;
+		}
+		this.select(picked.map((s) => s.id));
+	}
+
+	/** Hands an edit to the host and shows the result; returns ids that are new. */
+	private commitEdit(op: Op): string[] {
+		const before = new Set(this.ink.strokes.map((s) => s.id));
+		const ink = this.host.applyEdit(this, op);
+		this.setInk(ink);
+		return ink.strokes.filter((s) => !before.has(s.id)).map((s) => s.id);
+	}
+
+	private recolorSelection(color: string): void {
+		const before = this.selectedStrokes();
+		if (!before.length) return;
+		this.commitEdit({ kind: "update", before, after: before.map((s) => ({ ...s, color })) });
+	}
+
+	private duplicateSelection(): void {
+		const strokes = this.selectedStrokes();
+		if (!strokes.length) return;
+		const off = 20 * this.widthScale;
+		const added = this.commitEdit({ kind: "add", strokes: cloneStrokes(strokes, off, off) });
+		this.select(added);
+	}
+
+	private copySelection(): void {
+		setInkClipboard(this.selectedStrokes());
+		this.showBar();
+	}
+
+	private deleteSelection(): void {
+		const strokes = this.selectedStrokes();
+		if (!strokes.length) return;
+		this.selected.clear();
+		this.selBounds = null;
+		this.removeBar();
+		this.commitEdit({ kind: "erase", strokes });
+	}
+
+	private paste(): void {
+		const at = this.pasteAt;
+		const clip = inkClipboard();
+		this.pasteAt = null;
+		if (!at || !clip.length) return;
+		const added = this.commitEdit({ kind: "add", strokes: cloneStrokes(clip, at.x, at.y) });
+		this.select(added);
+	}
+
+	/** Floating bar under the selection (or at the tap point, to paste). */
+	private showBar(): void {
+		this.removeBar();
+		if (this.host.toolbar.tool !== "lasso") return;
+		const hasSelection = this.selected.size > 0 && this.selBounds !== null;
+		if (!hasSelection && !this.pasteAt) return;
+		const container = this.host.floatingContainer();
+		const bar = container.createDiv({ cls: "inkwell-lasso-bar", attr: { role: "toolbar" } });
+		const button = (icon: string, label: string, onClick: () => void) => {
+			const b = bar.createEl("button", { cls: "inkwell-lasso-button clickable-icon", attr: { "aria-label": label } });
+			setIcon(b, icon);
+			b.addEventListener("click", (e) => {
+				e.preventDefault();
+				onClick();
+			});
+		};
+		if (hasSelection) {
+			for (const c of this.host.toolbar.paletteColors().slice(0, 8)) {
+				const sw = bar.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": c } });
+				const dot = sw.createSpan({ cls: "inkwell-swatch-dot" });
+				if (c !== AUTO_COLOR) dot.style.setProperty("--inkwell-swatch", c);
+				sw.addEventListener("click", () => this.recolorSelection(c));
+			}
+			bar.createDiv({ cls: "inkwell-sep" });
+			button("copy-plus", t("lassoDuplicate"), () => this.duplicateSelection());
+			button("copy", t("lassoCopy"), () => this.copySelection());
+			button("scissors", t("lassoCut"), () => {
+				this.copySelection();
+				this.deleteSelection();
+			});
+			button("trash-2", t("lassoDelete"), () => this.deleteSelection());
+		} else {
+			button("clipboard-paste", t("lassoPaste"), () => this.paste());
+		}
+		// Keep taps on the bar from reaching the page or the editor underneath.
+		bar.addEventListener("pointerdown", (e) => e.stopPropagation());
+		this.bar = bar;
+
+		// Place it under the selection (or above, near the bottom), inside the container.
+		const rect = this.canvas.getBoundingClientRect();
+		const k = rect.width / this.logicalWidth;
+		const c = container.getBoundingClientRect();
+		let ax: number;
+		let top: number;
+		let bottom: number;
+		if (hasSelection && this.selBounds) {
+			const b = this.selBounds;
+			ax = rect.left + (b.x + b.w / 2) * k;
+			top = rect.top + b.y * k - 10;
+			bottom = rect.top + (b.y + b.h) * k + 14;
+		} else {
+			const p = this.pasteAt as { x: number; y: number };
+			ax = rect.left + p.x * k;
+			top = rect.top + p.y * k - 10;
+			bottom = rect.top + p.y * k + 10;
+		}
+		const w = bar.offsetWidth;
+		const h = bar.offsetHeight;
+		const below = bottom - c.top;
+		const y = below + h < c.height - 8 ? below : top - c.top - h;
+		bar.style.left = `${Math.max(4, Math.min(ax - c.left - w / 2, c.width - w - 4))}px`;
+		bar.style.top = `${Math.max(4, y)}px`;
+	}
+
+	private removeBar(): void {
+		this.bar?.remove();
+		this.bar = null;
 	}
 
 	private eraseAlong(x0: number, y0: number, x1: number, y1: number): void {

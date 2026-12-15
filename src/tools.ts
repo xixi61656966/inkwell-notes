@@ -5,7 +5,7 @@ export type DrawTool = "pen" | "highlighter";
  * "text" marks PDF text; "read" leaves the page alone (PDF reader: select text,
  * follow links, scroll) and is only offered on PDFs.
  */
-export type Tool = DrawTool | "text" | "eraser" | "read";
+export type Tool = DrawTool | "text" | "eraser" | "lasso" | "read";
 
 /** Width presets in logical units (canvas width 1000), thinnest first. */
 export const WIDTH_PRESETS: Record<DrawTool, readonly number[]> = {

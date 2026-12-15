@@ -1,6 +1,6 @@
 import { App, MarkdownRenderChild, Notice, setIcon } from "obsidian";
 import { contentBottom } from "./geometry";
-import { addStrokes, eraseStrokes, History } from "./history";
+import { addStrokes, applyOp, eraseStrokes, History, Op } from "./history";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
 import {
@@ -10,6 +10,7 @@ import {
 	InkFormatError,
 	LOGICAL_WIDTH,
 	mergeDocs,
+	PageInk,
 	sameContent,
 	Stroke,
 	withHeight,
@@ -112,6 +113,17 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 	onEraseEnd(_layer: InkLayer, erased: Stroke[]): void {
 		this.history.record({ kind: "erase", strokes: erased });
 		this.markDirty();
+	}
+
+	applyEdit(_layer: InkLayer, op: Op): PageInk {
+		const r = applyOp(this.doc, op);
+		this.history.record(r.op);
+		this.commit(r.doc);
+		return r.doc;
+	}
+
+	floatingContainer(): HTMLElement {
+		return this.rootEl;
 	}
 
 	// ----- DOM -----

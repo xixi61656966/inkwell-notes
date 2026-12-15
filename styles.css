@@ -526,6 +526,59 @@
 	padding: 24px 8px;
 }
 
+/* ----- Lasso action bar ----- */
+
+.inkwell-lasso-bar {
+	position: absolute;
+	z-index: 7;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+	max-width: calc(100% - 8px);
+	padding: 4px 6px;
+	border-radius: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+}
+
+.inkwell-lasso-bar button.inkwell-swatch {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
+	padding: 0;
+	border: 2px solid transparent;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell-lasso-bar button.inkwell-swatch .inkwell-swatch-dot {
+	width: 16px;
+	height: 16px;
+}
+
+.inkwell-lasso-bar button.inkwell-lasso-button {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+}
+
+.inkwell-lasso-bar button.inkwell-lasso-button:hover {
+	background: var(--background-modifier-hover);
+}
+
 /* ----- Footer ----- */
 
 .inkwell-footer {
