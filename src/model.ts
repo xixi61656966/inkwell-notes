@@ -28,6 +28,8 @@ export interface Stroke {
 	points: number[];
 	/** Creation time in ms since epoch; used for stable ordering. */
 	createdAt: number;
+	/** 0..1; present only for see-through strokes such as the highlighter. */
+	opacity?: number;
 }
 
 export interface InkDoc {
@@ -95,7 +97,8 @@ function isStroke(value: unknown): value is Stroke {
 		Array.isArray(s.points) &&
 		s.points.length % 3 === 0 &&
 		s.points.every((n) => typeof n === "number" && Number.isFinite(n)) &&
-		typeof s.createdAt === "number"
+		typeof s.createdAt === "number" &&
+		(s.opacity === undefined || (typeof s.opacity === "number" && s.opacity >= 0 && s.opacity <= 1))
 	);
 }
 

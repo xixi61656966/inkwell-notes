@@ -9,8 +9,10 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 ## Features (0.1.0)
 
 - A handwriting canvas inside any note, using a fenced `inkwell` code block. It works in Reading view and Live Preview.
-- Pressure-sensitive pen, stroke eraser, undo and redo.
-- Ten pen colors plus one that follows the theme's text color, and a picker for any other color. You can add, remove or change the toolbar colors in settings.
+- A floating toolbar that stays at the top of the note while you scroll a tall canvas: pen, highlighter, eraser, color, thickness, undo, redo, clear and full screen.
+- Pressure-sensitive pen and a see-through highlighter that sits underneath your ink. Each keeps its own color and thickness (five presets each).
+- Ten colors plus one that follows the theme's text color, and a picker for any other color. You can add, remove or change the palette in settings.
+- Clearing the canvas takes two taps and can be undone.
 - Pen and finger are told apart: the stylus and the mouse write, a finger scrolls the note. A palm resting on the screen while you write is ignored. You can change this in settings so that fingers also draw.
 - The eraser end or button of a stylus erases.
 - Merge-friendly storage. Each stroke has a unique id, and erased strokes are remembered. When two devices edit the same canvas, each save merges with the file on disk instead of overwriting it.

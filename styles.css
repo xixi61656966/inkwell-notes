@@ -1,11 +1,13 @@
-/* Inkwell — handwriting canvas embedded in a note */
+/* Inkwell - handwriting canvas embedded in a note */
 
+/* No overflow clipping here: the toolbar must be able to stick while the note
+   scrolls, and popovers may extend past a short canvas. */
 .inkwell {
+	position: relative;
 	border: 1px solid var(--background-modifier-border);
 	border-radius: var(--radius-m, 8px);
 	background: var(--background-primary);
 	margin: 0.5em 0;
-	overflow: hidden;
 	user-select: none;
 	-webkit-user-select: none;
 }
@@ -14,59 +16,118 @@
 	opacity: 0.5;
 }
 
-.inkwell-toolbar,
-.inkwell-footer {
+/* ----- Floating toolbar ----- */
+
+.inkwell-toolbar-row {
+	position: sticky;
+	top: 6px;
+	z-index: 3;
+	display: flex;
+	justify-content: center;
+	padding: 8px 8px 4px;
+	/* The row itself is see-through and lets taps reach the canvas; only the pill is interactive. */
+	pointer-events: none;
+}
+
+.inkwell-toolbar {
+	display: inline-flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	max-width: 100%;
+	padding: 4px 6px;
+	border-radius: 14px;
+	background: var(--background-secondary-alt, var(--background-secondary));
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.15));
+	pointer-events: auto;
+}
+
+.inkwell .inkwell-toolbar button.inkwell-button {
 	display: flex;
 	align-items: center;
-	gap: 4px;
-	padding: 4px 6px;
-	background: var(--background-secondary);
+	justify-content: center;
+	width: 34px;
+	height: 34px;
+	padding: 0;
+	border-radius: 9px;
+	color: var(--icon-color, var(--text-muted));
+	background: transparent;
+	box-shadow: none;
 }
 
-.inkwell-toolbar {
-	border-bottom: 1px solid var(--background-modifier-border);
+.inkwell .inkwell-toolbar button.inkwell-button:hover {
+	background: var(--background-modifier-hover);
+	color: var(--icon-color-hover, var(--text-normal));
 }
 
-.inkwell-footer {
-	border-top: 1px solid var(--background-modifier-border);
-	justify-content: space-between;
+.inkwell .inkwell-toolbar button.inkwell-button.is-active,
+.inkwell .inkwell-toolbar button.inkwell-button.is-open {
+	background: hsla(var(--interactive-accent-hsl, 258, 88%, 66%), 0.18);
+	color: var(--interactive-accent);
 }
 
-.inkwell-spacer {
-	flex: 1;
+.inkwell .inkwell-toolbar button.inkwell-button.is-armed {
+	background: rgba(var(--color-red-rgb, 224, 62, 62), 0.18);
+	color: var(--text-error);
 }
 
-.inkwell-button.is-active {
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-}
-
-.inkwell-button:disabled {
-	opacity: 0.4;
+.inkwell .inkwell-toolbar button.inkwell-button:disabled {
+	opacity: 0.35;
 	cursor: default;
+	background: transparent;
 }
 
-.inkwell-toolbar {
-	flex-wrap: wrap;
+.inkwell-sep {
+	width: 1px;
+	height: 20px;
+	margin: 0 4px;
+	background: var(--background-modifier-border);
 }
 
-.inkwell-swatches {
-	position: relative;
-	display: flex;
-	flex-wrap: wrap;
-	gap: 2px;
-	margin-left: 6px;
+.inkwell-color-button .inkwell-swatch-dot {
+	width: 20px;
+	height: 20px;
+}
+
+.inkwell-width-line {
+	display: block;
+	width: 20px;
+	min-height: 1.5px;
+	border-radius: 4px;
+	background-color: var(--inkwell-swatch, var(--text-normal));
+	pointer-events: none;
+}
+
+/* ----- Popovers ----- */
+
+.inkwell-popover {
+	position: absolute;
+	z-index: 4;
+	padding: 8px;
+	border-radius: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+	pointer-events: auto;
+}
+
+.inkwell-swatch-grid {
+	display: grid;
+	grid-template-columns: repeat(6, 30px);
+	gap: 4px;
 }
 
 /* The theme styles every <button>; these selectors are specific enough to win,
    and the color itself sits on an inner dot the theme does not touch. */
-.inkwell .inkwell-swatches button.inkwell-swatch {
+.inkwell .inkwell-popover button.inkwell-swatch {
 	display: flex;
 	align-items: center;
 	justify-content: center;
-	width: 28px;
-	height: 28px;
-	min-width: 28px;
+	width: 30px;
+	height: 30px;
+	min-width: 30px;
 	padding: 0;
 	border: 2px solid transparent;
 	border-radius: 50%;
@@ -75,12 +136,61 @@
 	cursor: pointer;
 }
 
-.inkwell .inkwell-swatches button.inkwell-swatch:hover {
+.inkwell .inkwell-popover button.inkwell-swatch:hover {
 	background: var(--background-modifier-hover);
 }
 
-.inkwell .inkwell-swatches button.inkwell-swatch.is-active {
+.inkwell .inkwell-popover button.inkwell-swatch.is-active {
 	border-color: var(--interactive-accent);
+}
+
+.inkwell-popover-width {
+	display: flex;
+	gap: 4px;
+}
+
+.inkwell .inkwell-popover button.inkwell-width-option {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 40px;
+	padding: 0;
+	border-radius: 8px;
+	border: 2px solid transparent;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell .inkwell-popover button.inkwell-width-option:hover {
+	background: var(--background-modifier-hover);
+}
+
+.inkwell .inkwell-popover button.inkwell-width-option.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.inkwell-width-option .inkwell-width-line {
+	width: 28px;
+}
+
+/* ----- Footer ----- */
+
+.inkwell-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	padding: 4px 6px;
+	background: var(--background-secondary);
+	border-top: 1px solid var(--background-modifier-border);
+	border-radius: 0 0 var(--radius-m, 8px) var(--radius-m, 8px);
+}
+
+.inkwell-footer button.inkwell-button:disabled {
+	opacity: 0.4;
+	cursor: default;
 }
 
 .inkwell-swatch-dot.is-rainbow {
@@ -162,6 +272,10 @@
 	flex-direction: column;
 	padding-top: env(safe-area-inset-top, 0);
 	padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+.inkwell.is-fullscreen .inkwell-footer {
+	border-radius: 0;
 }
 
 .inkwell.is-fullscreen .inkwell-surface {

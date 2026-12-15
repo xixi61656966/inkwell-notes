@@ -63,6 +63,15 @@ describe("serialize / parse", () => {
 		expect(parseDoc(text).strokes.map((s) => s.id)).toEqual(["ok"]);
 	});
 
+	it("keeps highlighter opacity and rejects out-of-range opacity", () => {
+		const hl = { ...stroke("hl"), opacity: 0.35 };
+		const bad = { ...stroke("bad"), opacity: 3 };
+		const text = JSON.stringify({ ...createDoc(600), strokes: [hl, bad] });
+		const parsed = parseDoc(text);
+		expect(parsed.strokes).toEqual([hl]);
+		expect(parseDoc(serializeDoc(parsed)).strokes[0].opacity).toBe(0.35);
+	});
+
 	it("hides strokes that are tombstoned in the same file", () => {
 		const text = serializeDoc({ ...doc([stroke("a"), stroke("b")]), deleted: ["a"] });
 		expect(parseDoc(text).strokes.map((s) => s.id)).toEqual(["b"]);

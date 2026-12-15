@@ -8,7 +8,12 @@ export type LanguageSetting = "auto" | Lang;
 
 const en = {
 	pen: "Pen",
+	highlighter: "Highlighter",
 	eraser: "Eraser",
+	color: "Color",
+	width: "Thickness",
+	clear: "Clear canvas",
+	clearConfirm: "Tap again to clear the canvas (Undo restores it)",
 	themeColor: "Theme color",
 	customColor: "Custom color…",
 	setColors: "Pen colors",
@@ -62,7 +67,12 @@ export type StringKey = keyof typeof en;
 
 const zh: Record<StringKey, string> = {
 	pen: "笔",
+	highlighter: "荧光笔",
 	eraser: "橡皮擦",
+	color: "颜色",
+	width: "粗细",
+	clear: "清空画布",
+	clearConfirm: "再点一次清空画布（可以撤销）",
 	themeColor: "主题颜色",
 	customColor: "自定义颜色…",
 	setColors: "笔的颜色",

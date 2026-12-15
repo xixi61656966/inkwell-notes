@@ -1,7 +1,8 @@
 import { App, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
-import { DEFAULT_PALETTE, MAX_PALETTE, nextColorToAdd, sanitizePalette } from "./palette";
+import { AUTO_COLOR, DEFAULT_PALETTE, isHexColor, MAX_PALETTE, nextColorToAdd, sanitizePalette } from "./palette";
+import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -19,6 +20,11 @@ export interface InkwellSettings {
 	showHeaderButton: boolean;
 	/** Pen colors in the canvas toolbar (#rrggbb), after the theme color. */
 	palette: string[];
+	/** Last color used with each tool ("auto" or #rrggbb). */
+	penColor: string;
+	highlighterColor: string;
+	/** Highlighter width in logical units. */
+	highlighterWidth: number;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -30,7 +36,14 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	eraserRadius: 12,
 	showHeaderButton: true,
 	palette: [...DEFAULT_PALETTE],
+	penColor: AUTO_COLOR,
+	highlighterColor: DEFAULT_HIGHLIGHTER_COLOR,
+	highlighterWidth: 16,
 };
+
+function isToolColor(value: unknown): value is string {
+	return value === AUTO_COLOR || isHexColor(value);
+}
 
 export function sanitizeSettings(raw: unknown): InkwellSettings {
 	const s = { ...DEFAULT_SETTINGS, ...(typeof raw === "object" && raw !== null ? raw : {}) } as InkwellSettings;
@@ -44,6 +57,11 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.eraserRadius !== "number" || !(s.eraserRadius > 0)) s.eraserRadius = DEFAULT_SETTINGS.eraserRadius;
 	if (typeof s.showHeaderButton !== "boolean") s.showHeaderButton = DEFAULT_SETTINGS.showHeaderButton;
 	s.palette = sanitizePalette(s.palette);
+	if (!isToolColor(s.penColor)) s.penColor = DEFAULT_SETTINGS.penColor;
+	if (!isToolColor(s.highlighterColor)) s.highlighterColor = DEFAULT_SETTINGS.highlighterColor;
+	if (typeof s.highlighterWidth !== "number" || !(s.highlighterWidth > 0)) {
+		s.highlighterWidth = DEFAULT_SETTINGS.highlighterWidth;
+	}
 	return s;
 }
 

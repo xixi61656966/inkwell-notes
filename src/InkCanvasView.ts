@@ -5,6 +5,15 @@ import { t } from "./i18n";
 import { InputRouter, PointerAction } from "./input";
 import { AUTO_COLOR, isHexColor } from "./palette";
 import {
+	DEFAULT_HIGHLIGHTER_COLOR,
+	DrawTool,
+	HIGHLIGHTER_OPACITY,
+	nearestPreset,
+	previewThickness,
+	Tool,
+	WIDTH_PRESETS,
+} from "./tools";
+import {
 	clampHeight,
 	createDoc,
 	InkDoc,
@@ -24,8 +33,7 @@ export interface CanvasHost {
 	app: App;
 	settings: InkwellSettings;
 	store: InkStore;
-	/** Last pen color picked in any canvas; new canvases start with it. */
-	penColor: string;
+	saveSettings(): Promise<void>;
 	attachView(view: InkCanvasView): void;
 	detachView(view: InkCanvasView): void;
 }
@@ -41,7 +49,7 @@ interface ActivePointer {
 	scroller: HTMLElement | null;
 }
 
-type Tool = "pen" | "eraser";
+type PopoverKind = "color" | "width";
 
 /** One handwriting canvas rendered inside a Markdown code block. */
 export class InkCanvasView extends MarkdownRenderChild {
@@ -55,11 +63,22 @@ export class InkCanvasView extends MarkdownRenderChild {
 	private readonly history = new History();
 	private readonly router: InputRouter;
 	private tool: Tool = "pen";
-	private color: string = AUTO_COLOR;
-	private swatchesEl!: HTMLElement;
+	/** The pen or highlighter that was last selected; color and width apply to it. */
+	private lastDrawTool: DrawTool = "pen";
+	private toolbarRow!: HTMLElement;
+	private popover: { kind: PopoverKind; el: HTMLElement; anchor: HTMLElement } | null = null;
+	/** Set while the clear button waits for its confirming second tap. */
+	private clearArmed: number | null = null;
 
 	private readonly active = new Map<number, ActivePointer>();
-	private drawing: { pointerId: number; stroke: Stroke; last: InkPoint; lastRaw: InkPoint } | null = null;
+	private drawing: {
+		pointerId: number;
+		stroke: Stroke;
+		last: InkPoint;
+		lastRaw: InkPoint;
+		/** Highlighters ignore pen pressure. */
+		constantPressure: boolean;
+	} | null = null;
 	private erased: Stroke[] = [];
 
 	private rootEl!: HTMLElement;
@@ -90,7 +109,6 @@ export class InkCanvasView extends MarkdownRenderChild {
 		super(containerEl);
 		this.doc = createDoc(host.settings.defaultHeight);
 		this.router = new InputRouter(host.settings.inputMode);
-		this.color = host.penColor;
 	}
 
 	onload(): void {
@@ -111,18 +129,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 	private buildDom(): void {
 		const root = this.containerEl.createDiv({ cls: "inkwell is-loading" });
 		this.rootEl = root;
-		const toolbar = root.createDiv({ cls: "inkwell-toolbar" });
-
-		this.buttons.pen = this.makeButton(toolbar, "pencil", t("pen"), () => this.setTool("pen"));
-		this.buttons.eraser = this.makeButton(toolbar, "eraser", t("eraser"), () => this.setTool("eraser"));
-		this.swatchesEl = toolbar.createDiv({ cls: "inkwell-swatches" });
-		this.renderSwatches();
-		toolbar.createDiv({ cls: "inkwell-spacer" });
-		this.buttons.undo = this.makeButton(toolbar, "undo-2", t("undo"), () => this.undo());
-		this.buttons.redo = this.makeButton(toolbar, "redo-2", t("redo"), () => this.redo());
-		this.buttons.fullscreen = this.makeButton(toolbar, "maximize-2", t("fullscreen"), () =>
-			this.toggleFullscreen(),
-		);
+		this.buildToolbar(root);
 
 		this.surfaceEl = root.createDiv({ cls: "inkwell-surface" });
 		this.canvas = this.surfaceEl.createEl("canvas", { cls: "inkwell-canvas" });
@@ -154,13 +161,32 @@ export class InkCanvasView extends MarkdownRenderChild {
 
 		const ownerDoc = root.ownerDocument;
 		this.registerDomEvent(ownerDoc, "keydown", (e) => {
-			if (e.key === "Escape" && this.placeholder) {
+			if (e.key !== "Escape") return;
+			if (this.popover) {
+				e.preventDefault();
+				e.stopPropagation();
+				this.closePopover();
+			} else if (this.placeholder) {
 				e.preventDefault();
 				e.stopPropagation();
 				this.exitFullscreen();
 			}
 		});
+		// Tapping anywhere outside an open popover closes it.
+		this.registerDomEvent(
+			ownerDoc,
+			"pointerdown",
+			(e) => {
+				const p = this.popover;
+				const target = e.target as Node | null;
+				if (!p || !target) return;
+				if (p.el.contains(target) || p.anchor.contains(target)) return;
+				this.closePopover();
+			},
+			{ capture: true },
+		);
 		this.register(() => {
+			if (this.clearArmed !== null) window.clearTimeout(this.clearArmed);
 			// Never leave a full-screen canvas behind on the page.
 			if (this.placeholder) {
 				this.placeholder.remove();
@@ -191,9 +217,48 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.updateToolbar();
 	}
 
-	private makeButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): HTMLButtonElement {
+	/**
+	 * Floating toolbar:  pen · highlighter · eraser | color · width | undo · redo | clear · full screen
+	 * It sticks to the top of the note while a tall canvas scrolls past.
+	 */
+	private buildToolbar(root: HTMLElement): void {
+		this.toolbarRow = root.createDiv({ cls: "inkwell-toolbar-row" });
+		const bar = this.toolbarRow.createDiv({ cls: "inkwell-toolbar", attr: { role: "toolbar" } });
+
+		this.buttons.pen = this.makeButton(bar, "pencil", t("pen"), () => this.setTool("pen"));
+		this.buttons.highlighter = this.makeButton(bar, "highlighter", t("highlighter"), () =>
+			this.setTool("highlighter"),
+		);
+		this.buttons.eraser = this.makeButton(bar, "eraser", t("eraser"), () => this.setTool("eraser"));
+		bar.createDiv({ cls: "inkwell-sep" });
+
+		const colorBtn = this.makeButton(bar, null, t("color"), () => this.togglePopover("color", colorBtn));
+		colorBtn.addClass("inkwell-color-button");
+		colorBtn.createSpan({ cls: "inkwell-swatch-dot" });
+		this.buttons.color = colorBtn;
+
+		const widthBtn = this.makeButton(bar, null, t("width"), () => this.togglePopover("width", widthBtn));
+		widthBtn.addClass("inkwell-width-button");
+		widthBtn.createSpan({ cls: "inkwell-width-line" });
+		this.buttons.width = widthBtn;
+		bar.createDiv({ cls: "inkwell-sep" });
+
+		this.buttons.undo = this.makeButton(bar, "undo-2", t("undo"), () => this.undo());
+		this.buttons.redo = this.makeButton(bar, "redo-2", t("redo"), () => this.redo());
+		bar.createDiv({ cls: "inkwell-sep" });
+
+		this.buttons.clear = this.makeButton(bar, "trash-2", t("clear"), () => this.onClear());
+		this.buttons.fullscreen = this.makeButton(bar, "maximize-2", t("fullscreen"), () => this.toggleFullscreen());
+	}
+
+	private makeButton(
+		parent: HTMLElement,
+		icon: string | null,
+		label: string,
+		onClick: () => void,
+	): HTMLButtonElement {
 		const b = parent.createEl("button", { cls: "inkwell-button clickable-icon", attr: { "aria-label": label } });
-		setIcon(b, icon);
+		if (icon) setIcon(b, icon);
 		this.registerDomEvent(b, "click", (e) => {
 			e.preventDefault();
 			onClick();
@@ -201,32 +266,158 @@ export class InkCanvasView extends MarkdownRenderChild {
 		return b;
 	}
 
-	/** Builds the color swatches from the settings (called again when the palette changes). */
-	private renderSwatches(): void {
-		const el = this.swatchesEl;
-		el.empty();
-		const colors = [AUTO_COLOR, ...this.host.settings.palette];
+	// ----- Tool state -----
+
+	/** The pen or highlighter whose color and width the toolbar shows. */
+	private get drawTool(): DrawTool {
+		return this.tool === "eraser" ? this.lastDrawTool : this.tool;
+	}
+
+	private toolColor(tool: DrawTool): string {
+		return tool === "pen" ? this.host.settings.penColor : this.host.settings.highlighterColor;
+	}
+
+	private toolWidth(tool: DrawTool): number {
+		return tool === "pen" ? this.host.settings.penWidth : this.host.settings.highlighterWidth;
+	}
+
+	/** Color as drawn: "auto" resolves to the theme's text color. */
+	private displayColor(color: string): string {
+		return color === AUTO_COLOR ? this.readThemeColor() : color;
+	}
+
+	private setTool(tool: Tool): void {
+		this.tool = tool;
+		if (tool !== "eraser") this.lastDrawTool = tool;
+		this.closePopover();
+		this.updateToolbar();
+	}
+
+	private setToolColor(color: string): void {
+		const tool = this.drawTool;
+		if (tool === "pen") this.host.settings.penColor = color;
+		else this.host.settings.highlighterColor = color;
+		this.tool = tool;
+		this.updateToolbar();
+		void this.host.saveSettings();
+	}
+
+	private setToolWidth(width: number): void {
+		const tool = this.drawTool;
+		if (tool === "pen") this.host.settings.penWidth = width;
+		else this.host.settings.highlighterWidth = width;
+		this.tool = tool;
+		this.updateToolbar();
+		void this.host.saveSettings();
+	}
+
+	/** Called by the plugin after settings change (palette, colors, widths). */
+	refreshPalette(): void {
+		if (this.popover?.kind === "color") this.closePopover();
+		this.updateToolbar();
+	}
+
+	private updateToolbar(): void {
+		if (!this.buttons.pen) return;
+		for (const tool of ["pen", "highlighter", "eraser"] as const) {
+			this.buttons[tool].toggleClass("is-active", this.tool === tool);
+		}
+		const tool = this.drawTool;
+		const color = this.toolColor(tool);
+		const dot = this.buttons.color.querySelector<HTMLElement>(".inkwell-swatch-dot");
+		if (dot) {
+			if (color === AUTO_COLOR) dot.style.removeProperty("--inkwell-swatch");
+			else dot.style.setProperty("--inkwell-swatch", color);
+		}
+		const line = this.buttons.width.querySelector<HTMLElement>(".inkwell-width-line");
+		if (line) {
+			line.style.height = `${previewThickness(this.toolWidth(tool), this.scale, 8)}px`;
+			if (color === AUTO_COLOR) line.style.removeProperty("--inkwell-swatch");
+			else line.style.setProperty("--inkwell-swatch", color);
+			line.style.opacity = tool === "highlighter" ? "0.6" : "1";
+		}
+		this.buttons.undo.disabled = !this.history.canUndo();
+		this.buttons.redo.disabled = !this.history.canRedo();
+		const armed = this.clearArmed !== null;
+		this.buttons.clear.toggleClass("is-armed", armed);
+		this.buttons.clear.setAttribute("aria-label", armed ? t("clearConfirm") : t("clear"));
+	}
+
+	private setStatus(text: string, isError = false): void {
+		this.statusEl.setText(text);
+		this.statusEl.toggleClass("is-error", isError);
+	}
+
+	// ----- Popovers (color and width) -----
+
+	private togglePopover(kind: PopoverKind, anchor: HTMLElement): void {
+		const same = this.popover?.kind === kind;
+		this.closePopover();
+		if (same) return;
+		const el = this.toolbarRow.createDiv({ cls: `inkwell-popover inkwell-popover-${kind}` });
+		if (kind === "color") this.fillColorPopover(el);
+		else this.fillWidthPopover(el);
+		// Center under the button, kept inside the canvas.
+		const row = this.toolbarRow.getBoundingClientRect();
+		const a = anchor.getBoundingClientRect();
+		el.style.top = `${a.bottom - row.top + 6}px`;
+		const left = a.left + a.width / 2 - row.left - el.offsetWidth / 2;
+		el.style.left = `${Math.max(4, Math.min(left, row.width - el.offsetWidth - 4))}px`;
+		this.popover = { kind, el, anchor };
+		anchor.addClass("is-open");
+	}
+
+	private closePopover(): void {
+		if (!this.popover) return;
+		this.popover.anchor.removeClass("is-open");
+		this.popover.el.remove();
+		this.popover = null;
+	}
+
+	private fillColorPopover(el: HTMLElement): void {
+		const tool = this.drawTool;
+		const current = this.toolColor(tool);
+		const palette = this.host.settings.palette;
+		const colors =
+			tool === "highlighter"
+				? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
+				: [AUTO_COLOR, ...palette];
+		const grid = el.createDiv({ cls: "inkwell-swatch-grid" });
+		let matched = false;
 		for (const c of colors) {
-			const b = el.createEl("button", {
+			const b = grid.createEl("button", {
 				cls: "inkwell-swatch",
-				attr: { "aria-label": c === AUTO_COLOR ? t("themeColor") : c, "data-color": c },
+				attr: { "aria-label": c === AUTO_COLOR ? t("themeColor") : c },
 			});
 			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
 			if (c !== AUTO_COLOR) dot.style.setProperty("--inkwell-swatch", c);
-			b.addEventListener("click", () => this.setColor(c));
+			if (c === current) {
+				b.addClass("is-active");
+				matched = true;
+			}
+			b.addEventListener("click", () => {
+				this.setToolColor(c);
+				this.closePopover();
+			});
 		}
 
 		// Any other color, through the system color picker.
-		const custom = el.createEl("button", {
+		const custom = grid.createEl("button", {
 			cls: "inkwell-swatch inkwell-swatch-custom",
 			attr: { "aria-label": t("customColor") },
 		});
-		custom.createSpan({ cls: "inkwell-swatch-dot" });
+		const customDot = custom.createSpan({ cls: "inkwell-swatch-dot" });
+		if (matched) customDot.addClass("is-rainbow");
+		else {
+			custom.addClass("is-active");
+			customDot.style.setProperty("--inkwell-swatch", current);
+		}
 		const input = el.createEl("input", { cls: "inkwell-color-input", type: "color" });
 		input.tabIndex = -1;
-		input.addEventListener("input", () => this.setColor(input.value.toLowerCase()));
+		input.value = isHexColor(current) ? current : "#000000";
+		input.addEventListener("input", () => this.setToolColor(input.value.toLowerCase()));
+		input.addEventListener("change", () => this.closePopover());
 		custom.addEventListener("click", () => {
-			input.value = isHexColor(this.color) ? this.color : "#000000";
 			if (typeof input.showPicker === "function") {
 				try {
 					input.showPicker();
@@ -239,50 +430,48 @@ export class InkCanvasView extends MarkdownRenderChild {
 		});
 	}
 
-	/** Re-reads the palette from settings. */
-	refreshPalette(): void {
-		this.renderSwatches();
-		this.updateToolbar();
-	}
-
-	private setColor(c: string): void {
-		this.color = c;
-		this.host.penColor = c;
-		this.setTool("pen");
-	}
-
-	private updateToolbar(): void {
-		this.buttons.pen?.toggleClass("is-active", this.tool === "pen");
-		this.buttons.eraser?.toggleClass("is-active", this.tool === "eraser");
-		let matched = false;
-		this.swatchesEl?.querySelectorAll<HTMLElement>(".inkwell-swatch[data-color]").forEach((b) => {
-			const on = b.dataset.color === this.color;
-			matched ||= on;
-			b.toggleClass("is-active", on);
+	private fillWidthPopover(el: HTMLElement): void {
+		const tool = this.drawTool;
+		const presets = WIDTH_PRESETS[tool];
+		const active = nearestPreset(tool, this.toolWidth(tool));
+		const color = this.displayColor(this.toolColor(tool));
+		presets.forEach((w, i) => {
+			const b = el.createEl("button", {
+				cls: "inkwell-width-option",
+				attr: { "aria-label": `${t("width")} ${i + 1}` },
+			});
+			if (i === active) b.addClass("is-active");
+			const line = b.createSpan({ cls: "inkwell-width-line" });
+			line.style.height = `${previewThickness(w, this.scale, 14)}px`;
+			line.style.setProperty("--inkwell-swatch", color);
+			if (tool === "highlighter") line.style.opacity = String(HIGHLIGHTER_OPACITY + 0.25);
+			b.addEventListener("click", () => {
+				this.setToolWidth(w);
+				this.closePopover();
+			});
 		});
-		const custom = this.swatchesEl?.querySelector<HTMLElement>(".inkwell-swatch-custom");
-		if (custom) {
-			custom.toggleClass("is-active", !matched);
-			const dot = custom.querySelector<HTMLElement>(".inkwell-swatch-dot");
-			if (dot) {
-				// Shows the picked color while one is in use; a rainbow otherwise.
-				if (matched) dot.style.removeProperty("--inkwell-swatch");
-				else dot.style.setProperty("--inkwell-swatch", this.color);
-				dot.toggleClass("is-rainbow", matched);
-			}
+	}
+
+	// ----- Clear -----
+
+	/** First tap arms the button (it turns red); a second tap within 3 s clears. Undo restores. */
+	private onClear(): void {
+		if (!this.loaded || this.blockedByError) return;
+		if (this.clearArmed === null) {
+			if (this.doc.strokes.length === 0) return;
+			this.clearArmed = window.setTimeout(() => {
+				this.clearArmed = null;
+				this.updateToolbar();
+			}, 3000);
+			this.updateToolbar();
+			return;
 		}
-		if (this.buttons.undo) this.buttons.undo.disabled = !this.history.canUndo();
-		if (this.buttons.redo) this.buttons.redo.disabled = !this.history.canRedo();
-	}
-
-	private setStatus(text: string, isError = false): void {
-		this.statusEl.setText(text);
-		this.statusEl.toggleClass("is-error", isError);
-	}
-
-	private setTool(tool: Tool): void {
-		this.tool = tool;
-		this.updateToolbar();
+		window.clearTimeout(this.clearArmed);
+		this.clearArmed = null;
+		const all = [...this.doc.strokes];
+		this.history.record({ kind: "erase", strokes: all });
+		this.commit(eraseStrokes(this.doc, all.map((s) => s.id)));
+		this.redraw();
 	}
 
 	// ----- Loading and saving -----
@@ -516,8 +705,9 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.router.mode = this.host.settings.inputMode;
 		let action = this.router.onDown(
 			{ pointerType: e.pointerType, button: e.button, buttons: e.buttons, timeStamp: e.timeStamp },
-			this.tool,
+			this.tool === "eraser" ? "eraser" : "pen",
 		);
+		this.closePopover();
 		// Only one pointer draws or erases at a time.
 		if ((action === "draw" || action === "erase") && (this.drawing || this.erasing())) action = "ignore";
 
@@ -538,19 +728,24 @@ export class InkCanvasView extends MarkdownRenderChild {
 		}
 
 		if (action === "draw") {
-			const p = normalizePressure(e.pointerType, e.pressure);
+			const kind = this.drawTool;
+			const highlighter = kind === "highlighter";
+			const p = highlighter ? 0.5 : normalizePressure(e.pointerType, e.pressure);
 			const first: InkPoint = { x, y, p };
+			const stroke: Stroke = {
+				id: newStrokeId(),
+				color: this.toolColor(kind),
+				width: this.toolWidth(kind),
+				points: [x, y, p],
+				createdAt: Date.now(),
+			};
+			if (highlighter) stroke.opacity = HIGHLIGHTER_OPACITY;
 			this.drawing = {
 				pointerId: e.pointerId,
-				stroke: {
-					id: newStrokeId(),
-					color: this.color,
-					width: this.host.settings.penWidth,
-					points: [x, y, p],
-					createdAt: Date.now(),
-				},
+				stroke,
 				last: first,
 				lastRaw: first,
+				constantPressure: highlighter,
 			};
 			this.schedulePresent();
 		} else if (action === "erase") {
@@ -578,7 +773,11 @@ export class InkCanvasView extends MarkdownRenderChild {
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
 			for (const ev of events.length ? events : [e]) {
 				const { x, y } = this.toLogical(ev);
-				const raw: InkPoint = { x, y, p: normalizePressure(e.pointerType, ev.pressure) };
+				const raw: InkPoint = {
+					x,
+					y,
+					p: d.constantPressure ? 0.5 : normalizePressure(e.pointerType, ev.pressure),
+				};
 				d.lastRaw = raw;
 				const pt = smoothInput(d.last, raw);
 				if (Math.hypot(pt.x - d.last.x, pt.y - d.last.y) < 0.25) continue;
@@ -614,7 +813,9 @@ export class InkCanvasView extends MarkdownRenderChild {
 			const r = addStrokes(this.doc, [stroke]);
 			this.history.record({ kind: "add", strokes: r.added });
 			this.commit(r.doc);
-			for (const s of r.added) this.addToBase(s);
+			// Highlighter strokes are drawn underneath the ink, so they need a full repaint.
+			if (stroke.opacity !== undefined) this.redraw();
+			else for (const s of r.added) this.addToBase(s);
 		} else if (a.action === "erase") {
 			if (this.erased.length) {
 				this.history.record({ kind: "erase", strokes: this.erased });
@@ -652,6 +853,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 			if (c.height !== h) c.height = h;
 		}
 		this.redraw();
+		this.updateToolbar(); // The width preview depends on the scale.
 	}
 
 	private readThemeColor(): string {
@@ -678,10 +880,12 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.applyTransform(ctx);
 		this.autoColor = this.readThemeColor();
 		const live = new Set<string>();
+		// See-through strokes (highlighter) first, so ink stays crisp on top of them.
 		for (const s of this.doc.strokes) {
 			live.add(s.id);
-			this.fillStroke(ctx, s, true);
+			if (s.opacity !== undefined) this.fillStroke(ctx, s, true);
 		}
+		for (const s of this.doc.strokes) if (s.opacity === undefined) this.fillStroke(ctx, s, true);
 		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
 	}
 
@@ -722,8 +926,10 @@ export class InkCanvasView extends MarkdownRenderChild {
 			path = outlinePath(strokeOutline(s.points, s.width));
 			if (cache) this.pathCache.set(s.id, path);
 		}
-		ctx.fillStyle = s.color === "auto" ? this.autoColor : s.color;
+		ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
+		ctx.globalAlpha = s.opacity ?? 1;
 		ctx.fill(path);
+		ctx.globalAlpha = 1;
 	}
 }
 

@@ -1,0 +1,28 @@
+/** Writing tools and their presets. Pure module, unit tested. */
+
+export type DrawTool = "pen" | "highlighter";
+export type Tool = DrawTool | "eraser";
+
+/** Width presets in logical units (canvas width 1000), thinnest first. */
+export const WIDTH_PRESETS: Record<DrawTool, readonly number[]> = {
+	pen: [1.5, 2.5, 4, 6, 9],
+	highlighter: [10, 16, 24, 32, 44],
+};
+
+export const HIGHLIGHTER_OPACITY = 0.35;
+export const DEFAULT_HIGHLIGHTER_COLOR = "#ffd43b";
+
+/** Index of the preset closest to `width`. */
+export function nearestPreset(tool: DrawTool, width: number): number {
+	const presets = WIDTH_PRESETS[tool];
+	let best = 0;
+	for (let i = 1; i < presets.length; i++) {
+		if (Math.abs(presets[i] - width) < Math.abs(presets[best] - width)) best = i;
+	}
+	return best;
+}
+
+/** On-screen thickness (CSS px) for a width preview, kept within a readable range. */
+export function previewThickness(width: number, scale: number, max = 12): number {
+	return Math.min(max, Math.max(1.5, width * scale));
+}
