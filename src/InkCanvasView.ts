@@ -17,6 +17,7 @@ import {
 } from "./model";
 import type { InkwellSettings } from "./settings";
 import type { InkStore } from "./store";
+import { DEFAULT_PAPER, Paper, PAPER_COLORS, PAPER_KINDS, PAPER_SPACINGS, paperIsDark } from "./paper";
 import { findScroller, InkLayer, InkLayerHost } from "./ui/InkLayer";
 import { InkToolbar } from "./ui/InkToolbar";
 
@@ -162,7 +163,14 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 
 		const footer = root.createDiv({ cls: "inkwell-footer" });
 		this.statusEl = footer.createSpan({ cls: "inkwell-status" });
-		const extend = footer.createEl("button", {
+		const tools = footer.createDiv({ cls: "inkwell-footer-tools" });
+		const paperBtn = tools.createEl("button", {
+			cls: "inkwell-button clickable-icon",
+			attr: { "aria-label": t("paper") },
+		});
+		setIcon(paperBtn, "notebook-text");
+		this.registerDomEvent(paperBtn, "click", () => this.togglePaperPicker(paperBtn));
+		const extend = tools.createEl("button", {
 			cls: "inkwell-button clickable-icon",
 			attr: { "aria-label": t("extend") },
 		});
@@ -171,12 +179,26 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 
 		this.registerDomEvent(root.ownerDocument, "keydown", (e) => {
 			if (e.key !== "Escape") return;
-			if (this.toolbar.handleEscape() || this.placeholder) {
-				e.preventDefault();
-				e.stopPropagation();
+			if (this.paperPicker) {
+				this.closePaperPicker();
+			} else if (this.toolbar.handleEscape() || this.placeholder) {
 				if (this.placeholder) this.exitFullscreen();
+			} else {
+				return;
 			}
+			e.preventDefault();
+			e.stopPropagation();
 		});
+		this.registerDomEvent(
+			root.ownerDocument,
+			"pointerdown",
+			(e) => {
+				const p = this.paperPicker;
+				const target = e.target as Node | null;
+				if (p && target && !p.el.contains(target) && !p.anchor.contains(target)) this.closePaperPicker();
+			},
+			{ capture: true },
+		);
 		this.register(() => {
 			// Never leave a full-screen canvas behind on the page.
 			if (this.placeholder) {
@@ -202,6 +224,96 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 	refreshPalette(): void {
 		this.toolbar.closePopover();
 		this.toolbar.refresh();
+	}
+
+	// ----- Paper -----
+
+	private paperPicker: { el: HTMLElement; anchor: HTMLElement } | null = null;
+
+	/** Shows the doc's paper and makes "theme color" ink readable on it. */
+	private applyPaper(repaint: boolean): void {
+		const paper = this.doc.paper ?? null;
+		this.layer.setPaper(paper, repaint);
+		const dark = paper ? paperIsDark(paper) : null;
+		if (dark === null) this.surfaceEl.style.removeProperty("--text-normal");
+		else this.surfaceEl.style.setProperty("--text-normal", dark ? "#ececec" : "#1e1e1e");
+	}
+
+	private setPaper(patch: Partial<Paper>): void {
+		if (!this.canEdit()) return;
+		const current = this.doc.paper ?? DEFAULT_PAPER;
+		const paper: Paper = { ...current, ...patch, changedAt: Math.max(Date.now(), current.changedAt + 1) };
+		this.commit({ ...this.doc, paper });
+		this.applyPaper(true);
+		if (this.paperPicker) this.renderPaperPicker(this.paperPicker.el);
+	}
+
+	private togglePaperPicker(anchor: HTMLElement): void {
+		if (this.paperPicker) {
+			this.closePaperPicker();
+			return;
+		}
+		const el = this.rootEl.createDiv({ cls: "inkwell-paper-picker", attr: { role: "dialog", "aria-label": t("paper") } });
+		this.paperPicker = { el, anchor };
+		this.renderPaperPicker(el);
+		// Above the footer, aligned to the right edge.
+		const root = this.rootEl.getBoundingClientRect();
+		const a = anchor.getBoundingClientRect();
+		el.style.right = `${Math.max(8, root.right - a.right)}px`;
+		el.style.bottom = `${root.bottom - a.top + 8}px`;
+	}
+
+	private closePaperPicker(): void {
+		this.paperPicker?.el.remove();
+		this.paperPicker = null;
+	}
+
+	private renderPaperPicker(el: HTMLElement): void {
+		el.empty();
+		const paper = this.doc.paper ?? DEFAULT_PAPER;
+		const row = (label: string) => {
+			el.createDiv({ cls: "inkwell-paper-label", text: label });
+			return el.createDiv({ cls: "inkwell-paper-row" });
+		};
+
+		const kinds = row(t("paperKind"));
+		for (const kind of PAPER_KINDS) {
+			const b = kinds.createEl("button", { cls: "inkwell-paper-kind", attr: { "aria-label": t(`paper_${kind}` as const) } });
+			b.toggleClass("is-active", kind === paper.kind);
+			b.createDiv({ cls: `inkwell-paper-sample is-${kind}` });
+			b.createSpan({ text: t(`paper_${kind}` as const) });
+			b.addEventListener("click", () => this.setPaper({ kind }));
+		}
+
+		if (paper.kind !== "blank") {
+			const spacing = row(t("paperSpacing"));
+			PAPER_SPACINGS.forEach((s, i) => {
+				const b = spacing.createEl("button", { cls: "inkwell-paper-spacing", text: ["S", "M", "L"][i] ?? String(s) });
+				b.toggleClass("is-active", s === paper.spacing);
+				b.addEventListener("click", () => this.setPaper({ spacing: s }));
+			});
+		}
+
+		const colors = row(t("paperColor"));
+		for (const c of PAPER_COLORS) {
+			const b = colors.createEl("button", {
+				cls: "inkwell-swatch inkwell-paper-color",
+				attr: { "aria-label": c === "transparent" ? t("paperTransparent") : c },
+			});
+			b.toggleClass("is-active", c === paper.color);
+			const dot = b.createSpan({ cls: `inkwell-swatch-dot${c === "transparent" ? " is-transparent" : ""}` });
+			if (c !== "transparent") dot.style.setProperty("--inkwell-swatch", c);
+			b.addEventListener("click", () => this.setPaper({ color: c }));
+		}
+
+		const actions = el.createDiv({ cls: "inkwell-paper-actions" });
+		const def = actions.createEl("button", { text: t("paperMakeDefault") });
+		def.addEventListener("click", () => {
+			const { kind, spacing, color } = this.doc.paper ?? DEFAULT_PAPER;
+			this.host.settings.defaultPaper = { kind, spacing, color, changedAt: 0 };
+			void this.host.saveSettings();
+			new Notice(t("paperDefaultSaved"));
+		});
 	}
 
 	private updateToolbar(): void {
@@ -230,6 +342,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 			this.showLoadError(e);
 		}
 		this.layer.setInk(this.doc, false);
+		this.applyPaper(false);
 		this.resize();
 	}
 
@@ -276,8 +389,10 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 	private replaceDoc(next: InkDoc): void {
 		const heightChanged = next.height !== this.doc.height;
 		this.doc = next;
+		this.applyPaper(false);
 		this.layer.setInk(next, !heightChanged);
 		if (heightChanged) this.resize();
+		if (this.paperPicker) this.renderPaperPicker(this.paperPicker.el);
 	}
 
 	private markDirty(): void {

@@ -526,6 +526,120 @@
 	padding: 24px 8px;
 }
 
+/* ----- Paper picker (canvas footer) ----- */
+
+.inkwell-footer-tools {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.inkwell-paper-picker {
+	position: absolute;
+	z-index: 8;
+	width: 300px;
+	max-width: calc(100% - 16px);
+	padding: 10px;
+	border-radius: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-paper-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.inkwell-paper-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.inkwell-paper-picker button.inkwell-paper-kind {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 3px;
+	height: auto;
+	padding: 4px;
+	border: 2px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	font-size: var(--font-ui-smaller);
+}
+
+.inkwell-paper-picker button.inkwell-paper-kind.is-active,
+.inkwell-paper-picker button.inkwell-paper-spacing.is-active,
+.inkwell-paper-picker button.inkwell-paper-color.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.inkwell-paper-sample {
+	width: 38px;
+	height: 46px;
+	border-radius: 3px;
+	background-color: #fff;
+	border: 1px solid var(--background-modifier-border);
+	--g: rgba(60, 90, 140, 0.35);
+}
+
+.inkwell-paper-sample.is-lined {
+	background-image: repeating-linear-gradient(to bottom, transparent 0 7px, var(--g) 7px 8px);
+}
+
+.inkwell-paper-sample.is-grid {
+	background-image: repeating-linear-gradient(to bottom, transparent 0 7px, var(--g) 7px 8px),
+		repeating-linear-gradient(to right, transparent 0 7px, var(--g) 7px 8px);
+}
+
+.inkwell-paper-sample.is-dots {
+	background-image: radial-gradient(var(--g) 1px, transparent 1.3px);
+	background-size: 8px 8px;
+}
+
+.inkwell-paper-sample.is-cornell {
+	background-image: linear-gradient(to right, transparent 10px, rgba(60, 90, 140, 0.6) 10px 11px, transparent 11px),
+		linear-gradient(to bottom, transparent 6px, rgba(60, 90, 140, 0.6) 6px 7px, transparent 7px 36px, rgba(60, 90, 140, 0.6) 36px 37px, transparent 37px),
+		repeating-linear-gradient(to bottom, transparent 0 7px, var(--g) 7px 8px);
+}
+
+.inkwell-paper-picker button.inkwell-paper-spacing {
+	min-width: 36px;
+	height: 28px;
+	border: 2px solid transparent;
+	border-radius: 8px;
+}
+
+.inkwell-paper-picker button.inkwell-paper-color {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-width: 30px;
+	padding: 0;
+	border: 2px solid transparent;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: none;
+}
+
+.inkwell-swatch-dot.is-transparent {
+	background: repeating-conic-gradient(#d0d0d0 0 25%, #ffffff 0 50%) 50% / 8px 8px;
+}
+
+.inkwell-paper-actions {
+	display: flex;
+	justify-content: flex-end;
+	margin-top: 4px;
+}
+
 /* ----- Lasso action bar ----- */
 
 .inkwell-lasso-bar {

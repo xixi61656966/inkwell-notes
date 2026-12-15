@@ -11,6 +11,8 @@
  * This module has no Obsidian or DOM dependencies so it can be unit tested.
  */
 
+import { isPaper, Paper } from "./paper";
+
 export const FORMAT = "inkwell";
 export const FORMAT_VERSION = 1;
 /** Logical width of every canvas. Points are stored in these units. */
@@ -91,6 +93,8 @@ export interface InkDoc extends PageInk {
 	 * recent change wins on merge, so a canvas can be made shorter as well as taller.
 	 */
 	heightChangedAt: number;
+	/** Background (lines, grid, dots, Cornell, color). Absent = plain, transparent. */
+	paper?: Paper;
 }
 
 export class InkFormatError extends Error {}
@@ -194,6 +198,7 @@ export function parseDoc(text: string): InkDoc {
 		strokes: [],
 		deleted: [],
 	};
+	if (isPaper(obj.paper)) doc.paper = obj.paper;
 	return mergeDocs(doc, { ...doc, strokes, deleted });
 }
 
@@ -208,8 +213,10 @@ export function serializeDoc(doc: InkDoc): string {
 		heightChangedAt: doc.heightChangedAt,
 	};
 	const headText = JSON.stringify(head, null, 2).slice(0, -2); // drop trailing "\n}"
+	const paper = doc.paper ? `  "paper": ${JSON.stringify(doc.paper)},\n` : "";
 	return (
 		`${headText},\n` +
+		paper +
 		`  "deleted": ${JSON.stringify(doc.deleted)},\n` +
 		`  "strokes": [\n${strokes}${strokes ? "\n" : ""}  ]\n}\n`
 	);
@@ -235,7 +242,7 @@ export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
 			: a.height >= b.height
 				? a
 				: b;
-	return {
+	const out: InkDoc = {
 		format: FORMAT,
 		version: FORMAT_VERSION,
 		width: LOGICAL_WIDTH,
@@ -244,6 +251,17 @@ export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
 		strokes: ink.strokes,
 		deleted: ink.deleted,
 	};
+	const paper = newerPaper(a.paper, b.paper);
+	if (paper) out.paper = paper;
+	return out;
+}
+
+/** The more recently changed paper (ties broken deterministically). */
+function newerPaper(a: Paper | undefined, b: Paper | undefined): Paper | undefined {
+	if (!a) return b;
+	if (!b) return a;
+	if (a.changedAt !== b.changedAt) return a.changedAt > b.changedAt ? a : b;
+	return JSON.stringify(a) <= JSON.stringify(b) ? a : b;
 }
 
 /**
@@ -292,6 +310,7 @@ export function readInk(raw: unknown): PageInk {
 /** True when both documents have the same visible content and tombstones. */
 export function sameContent(a: InkDoc, b: InkDoc): boolean {
 	if (a.height !== b.height || a.heightChangedAt !== b.heightChangedAt) return false;
+	if ((a.paper?.changedAt ?? -1) !== (b.paper?.changedAt ?? -1)) return false;
 	if (a.strokes.length !== b.strokes.length || a.deleted.length !== b.deleted.length) return false;
 	for (let i = 0; i < a.strokes.length; i++) if (a.strokes[i].id !== b.strokes[i].id) return false;
 	for (let i = 0; i < a.deleted.length; i++) if (a.deleted[i] !== b.deleted[i]) return false;

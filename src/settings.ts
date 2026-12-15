@@ -5,6 +5,7 @@ import { AUTO_COLOR, DEFAULT_PALETTE, isHexColor, MAX_PALETTE, nextColorToAdd, s
 import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
 import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
 import { MARK_STYLES, MarkStyle } from "./model";
+import { DEFAULT_PAPER, isPaper, Paper } from "./paper";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -34,6 +35,8 @@ export interface InkwellSettings {
 	showPdfTools: boolean;
 	/** Pausing at the end of a stroke turns it into a clean line or shape. */
 	shapeSnap: boolean;
+	/** Paper for new canvases. */
+	defaultPaper: Paper;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -52,6 +55,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	markStyle: DEFAULT_MARK_STYLE,
 	showPdfTools: true,
 	shapeSnap: true,
+	defaultPaper: { ...DEFAULT_PAPER },
 };
 
 function isToolColor(value: unknown): value is string {
@@ -80,6 +84,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (!(MARK_STYLES as readonly string[]).includes(s.markStyle)) s.markStyle = DEFAULT_SETTINGS.markStyle;
 	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
 	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
+	if (!isPaper(s.defaultPaper)) s.defaultPaper = { ...DEFAULT_PAPER };
 	return s;
 }
 

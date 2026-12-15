@@ -307,7 +307,10 @@ export default class InkwellPlugin extends Plugin {
 		try {
 			const name = newCanvasFileName(new Date());
 			const path = normalizePath(joinVaultPath(this.settings.folder, name));
-			await this.store.create(path, createDoc(this.settings.defaultHeight));
+			const doc = createDoc(this.settings.defaultHeight);
+			const paper = this.settings.defaultPaper;
+			if (paper.kind !== "blank" || paper.color !== "transparent") doc.paper = { ...paper, changedAt: Date.now() };
+			await this.store.create(path, doc);
 			return path;
 		} catch (e) {
 			new Notice(t("createCanvasFailed", { reason: (e as Error).message }));

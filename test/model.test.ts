@@ -139,6 +139,21 @@ describe("mergeDocs", () => {
 		expect(parseDoc(old).heightChangedAt).toBe(0);
 	});
 
+	it("keeps paper, merging the latest change, and reads files without it", () => {
+		const lined = { kind: "lined" as const, spacing: 32, color: "#ffffff", changedAt: 10 };
+		const grid = { kind: "grid" as const, spacing: 24, color: "#fbf6e9", changedAt: 20 };
+		const a = { ...doc([]), paper: lined };
+		const b = { ...doc([]), paper: grid };
+		expect(mergeDocs(a, b).paper).toEqual(grid);
+		expect(mergeDocs(b, a).paper).toEqual(grid);
+		expect(mergeDocs(a, doc([])).paper).toEqual(lined);
+		expect(parseDoc(serializeDoc(a))).toEqual(a);
+		expect(parseDoc(serializeDoc(doc([]))).paper).toBeUndefined();
+		// A broken paper entry is ignored rather than rejecting the file.
+		const broken = JSON.stringify({ ...doc([]), paper: { kind: "zigzag" } });
+		expect(parseDoc(broken).paper).toBeUndefined();
+	});
+
 	it("simulates two devices drawing and erasing offline", () => {
 		const base = doc([stroke("shared", 1)]);
 		// Device A erases the shared stroke and draws a new one.

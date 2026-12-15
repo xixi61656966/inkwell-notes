@@ -2,6 +2,7 @@ import { Component, setIcon } from "obsidian";
 import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
 import type { Op } from "../history";
 import { recognizeShape } from "../shapes";
+import { Paper, paperGuides, paperIsDark } from "../paper";
 import { t } from "../i18n";
 import {
 	Bounds,
@@ -121,6 +122,8 @@ export class InkLayer extends Component {
 	private preview: { rects: number[]; color: string; style: MarkStyle } | null = null;
 	/** A mark drawn with an outline (hovered, or open in the editor). */
 	private emphasis: string | null = null;
+	/** Background paper (canvases only). */
+	private paper: Paper | null = null;
 
 	// Lasso
 	private lassoPath: number[] | null = null;
@@ -269,6 +272,12 @@ export class InkLayer extends Component {
 		return this.active.size > 0;
 	}
 
+	/** Sets the background paper (null for none). */
+	setPaper(paper: Paper | null, repaint = true): void {
+		this.paper = paper && (paper.kind !== "blank" || paper.color !== "transparent") ? paper : null;
+		if (repaint) this.redraw();
+	}
+
 	/** Shows (or clears, with null) the selection rectangles of a text drag. */
 	setPreview(rects: number[] | null, color = "#ffb300", style: MarkStyle = "highlight"): void {
 		this.preview = rects && rects.length ? { rects, color, style } : null;
@@ -344,6 +353,7 @@ export class InkLayer extends Component {
 		ctx.clearRect(0, 0, this.base.width, this.base.height);
 		this.applyTransform(ctx);
 		this.autoColor = this.readThemeColor();
+		if (this.paper) this.drawPaper(ctx, this.paper);
 		const live = new Set<string>();
 		// Text marks and see-through strokes (highlighter) first, so ink stays crisp on top of them.
 		const underneath = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
@@ -404,6 +414,45 @@ export class InkLayer extends Component {
 				ctx.restore();
 			}
 		}
+	}
+
+	/** Paper color and its guides (lines, grid, dots, Cornell margins). */
+	private drawPaper(ctx: CanvasRenderingContext2D, p: Paper): void {
+		const w = this.logicalWidth;
+		const h = this.logicalHeight;
+		const k = this.scale || 1;
+		ctx.save();
+		if (p.color !== "transparent") {
+			ctx.fillStyle = p.color;
+			ctx.fillRect(0, 0, w, h);
+		}
+		const dark = paperIsDark(p) ?? isDarkTheme(this.canvas);
+		const ink = dark ? "255, 255, 255" : "60, 90, 140";
+		const g = paperGuides(p, w, h);
+		const lines = (flat: number[], alpha: number, px: number) => {
+			if (!flat.length) return;
+			ctx.strokeStyle = `rgba(${ink}, ${alpha})`;
+			ctx.lineWidth = px / k;
+			ctx.beginPath();
+			for (let i = 0; i + 3 < flat.length; i += 4) {
+				ctx.moveTo(flat[i], flat[i + 1]);
+				ctx.lineTo(flat[i + 2], flat[i + 3]);
+			}
+			ctx.stroke();
+		};
+		lines(g.lines, dark ? 0.14 : 0.22, 1);
+		lines(g.strong, dark ? 0.3 : 0.42, 1.5);
+		if (g.dots.length) {
+			ctx.fillStyle = `rgba(${ink}, ${dark ? 0.3 : 0.38})`;
+			const r = 1.4 / k;
+			ctx.beginPath();
+			for (let i = 0; i + 1 < g.dots.length; i += 2) {
+				ctx.moveTo(g.dots[i] + r, g.dots[i + 1]);
+				ctx.arc(g.dots[i], g.dots[i + 1], r, 0, Math.PI * 2);
+			}
+			ctx.fill();
+		}
+		ctx.restore();
 	}
 
 	private accentColor(): string {
@@ -1011,6 +1060,10 @@ function outlinePath(outline: number[]): Path2D {
 	}
 	path.closePath();
 	return path;
+}
+
+function isDarkTheme(el: HTMLElement): boolean {
+	return el.ownerDocument.body.classList.contains("theme-dark");
 }
 
 /** Nearest ancestor that scrolls vertically (for example the note's scroll container). */
