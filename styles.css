@@ -1,0 +1,102 @@
+/* Inkwell — handwriting canvas embedded in a note */
+
+.inkwell {
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--radius-m, 8px);
+	background: var(--background-primary);
+	margin: 0.5em 0;
+	overflow: hidden;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.inkwell.is-loading .inkwell-surface {
+	opacity: 0.5;
+}
+
+.inkwell-toolbar,
+.inkwell-footer {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 6px;
+	background: var(--background-secondary);
+}
+
+.inkwell-toolbar {
+	border-bottom: 1px solid var(--background-modifier-border);
+}
+
+.inkwell-footer {
+	border-top: 1px solid var(--background-modifier-border);
+	justify-content: space-between;
+}
+
+.inkwell-spacer {
+	flex: 1;
+}
+
+.inkwell-button.is-active {
+	background: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+.inkwell-button:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.inkwell-swatches {
+	display: flex;
+	gap: 4px;
+	margin-left: 6px;
+}
+
+.inkwell-swatch {
+	width: 22px;
+	height: 22px;
+	min-width: 22px;
+	padding: 0;
+	border-radius: 50%;
+	border: 2px solid var(--background-modifier-border);
+	background: var(--inkwell-swatch, var(--text-normal));
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell-swatch.is-active {
+	border-color: var(--interactive-accent);
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 1px;
+}
+
+.inkwell-surface {
+	width: 100%;
+	line-height: 0;
+}
+
+.inkwell-canvas {
+	display: block;
+	width: 100%;
+	/* Pointer input is routed in code: pen draws, finger scrolls (see settings). */
+	touch-action: none;
+	cursor: crosshair;
+}
+
+.inkwell-status {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inkwell-status.is-error,
+.inkwell-message.is-error {
+	color: var(--text-error);
+}
+
+.inkwell.is-error .inkwell-canvas {
+	cursor: not-allowed;
+	opacity: 0.4;
+}

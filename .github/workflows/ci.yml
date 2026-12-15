@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - name: Check version consistency
+        run: |
+          node -e '
+            const pkg = require("./package.json");
+            const man = require("./manifest.json");
+            const ver = require("./versions.json");
+            if (pkg.version !== man.version) throw new Error(`package.json ${pkg.version} != manifest.json ${man.version}`);
+            if (ver[man.version] !== man.minAppVersion) throw new Error(`versions.json has no entry ${man.version} -> ${man.minAppVersion}`);
+            console.log("versions OK:", man.version);
+          '

@@ -1,0 +1,177 @@
+/**
+ * Ink document model.
+ *
+ * One canvas = one JSON file in the vault. The format is designed so that two
+ * devices editing the same canvas through a file-sync tool can be merged
+ * without losing strokes:
+ *  - every stroke has a globally unique id and is immutable once written;
+ *  - erasing a stroke records its id in `deleted` (a tombstone);
+ *  - merging two documents is a set union of strokes minus the union of tombstones.
+ *
+ * This module has no Obsidian or DOM dependencies so it can be unit tested.
+ */
+
+export const FORMAT = "inkwell";
+export const FORMAT_VERSION = 1;
+/** Logical width of every canvas. Points are stored in these units. */
+export const LOGICAL_WIDTH = 1000;
+export const MIN_HEIGHT = 100;
+export const MAX_HEIGHT = 20000;
+
+export interface Stroke {
+	id: string;
+	/** CSS color, or "auto" to follow the theme's text color. */
+	color: string;
+	/** Base width in logical units (before pressure). */
+	width: number;
+	/** Flat list of x, y, pressure triples in logical units; pressure is 0..1. */
+	points: number[];
+	/** Creation time in ms since epoch; used for stable ordering. */
+	createdAt: number;
+}
+
+export interface InkDoc {
+	format: typeof FORMAT;
+	version: number;
+	width: number;
+	height: number;
+	strokes: Stroke[];
+	deleted: string[];
+}
+
+export class InkFormatError extends Error {}
+
+export function createDoc(height: number): InkDoc {
+	return {
+		format: FORMAT,
+		version: FORMAT_VERSION,
+		width: LOGICAL_WIDTH,
+		height: clampHeight(height),
+		strokes: [],
+		deleted: [],
+	};
+}
+
+export function clampHeight(height: number): number {
+	if (!Number.isFinite(height)) return MIN_HEIGHT;
+	return Math.min(MAX_HEIGHT, Math.max(MIN_HEIGHT, Math.round(height)));
+}
+
+let idCounter = 0;
+/** Unique-enough id: time + per-session counter + randomness. */
+export function newStrokeId(now: number = Date.now(), random: () => number = Math.random): string {
+	idCounter = (idCounter + 1) % 1679616; // 36^4
+	const rand = Math.floor(random() * 2176782336) // 36^6
+		.toString(36)
+		.padStart(6, "0");
+	return `${now.toString(36)}-${idCounter.toString(36).padStart(4, "0")}-${rand}`;
+}
+
+/** Rounds coordinates to keep files small; 2 decimals of a 1000-wide canvas is plenty. */
+export function roundPoints(points: number[]): number[] {
+	return points.map((v, i) => (i % 3 === 2 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100));
+}
+
+function isStroke(value: unknown): value is Stroke {
+	if (typeof value !== "object" || value === null) return false;
+	const s = value as Record<string, unknown>;
+	return (
+		typeof s.id === "string" &&
+		s.id.length > 0 &&
+		typeof s.color === "string" &&
+		typeof s.width === "number" &&
+		Number.isFinite(s.width) &&
+		Array.isArray(s.points) &&
+		s.points.length % 3 === 0 &&
+		s.points.every((n) => typeof n === "number" && Number.isFinite(n)) &&
+		typeof s.createdAt === "number"
+	);
+}
+
+/**
+ * Parses file contents. Throws InkFormatError for anything that is not a
+ * readable Inkwell document, so callers never overwrite a file they could not
+ * understand. Invalid individual strokes are dropped.
+ */
+export function parseDoc(text: string): InkDoc {
+	if (text.trim() === "") throw new InkFormatError("File is empty");
+	let raw: unknown;
+	try {
+		raw = JSON.parse(text);
+	} catch (e) {
+		throw new InkFormatError(`Not valid JSON: ${(e as Error).message}`);
+	}
+	if (typeof raw !== "object" || raw === null) throw new InkFormatError("Not an object");
+	const obj = raw as Record<string, unknown>;
+	if (obj.format !== FORMAT) throw new InkFormatError("Missing \"format\": \"inkwell\"");
+	if (typeof obj.version !== "number" || obj.version > FORMAT_VERSION) {
+		throw new InkFormatError(`Unsupported version ${String(obj.version)}; please update the plugin`);
+	}
+	const strokes = Array.isArray(obj.strokes) ? obj.strokes.filter(isStroke) : [];
+	const deleted = Array.isArray(obj.deleted)
+		? obj.deleted.filter((d): d is string => typeof d === "string")
+		: [];
+	const doc: InkDoc = {
+		format: FORMAT,
+		version: FORMAT_VERSION,
+		width: LOGICAL_WIDTH,
+		height: clampHeight(typeof obj.height === "number" ? obj.height : MIN_HEIGHT),
+		strokes: [],
+		deleted: [],
+	};
+	return mergeDocs(doc, { ...doc, strokes, deleted });
+}
+
+export function serializeDoc(doc: InkDoc): string {
+	// One stroke per line keeps diffs and sync conflict files readable.
+	const strokes = doc.strokes.map((s) => "    " + JSON.stringify(s)).join(",\n");
+	const head = {
+		format: doc.format,
+		version: doc.version,
+		width: doc.width,
+		height: doc.height,
+	};
+	const headText = JSON.stringify(head, null, 2).slice(0, -2); // drop trailing "\n}"
+	return (
+		`${headText},\n` +
+		`  "deleted": ${JSON.stringify(doc.deleted)},\n` +
+		`  "strokes": [\n${strokes}${strokes ? "\n" : ""}  ]\n}\n`
+	);
+}
+
+export function compareStrokes(a: Stroke, b: Stroke): number {
+	if (a.createdAt !== b.createdAt) return a.createdAt - b.createdAt;
+	return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
+}
+
+/**
+ * Merges two versions of the same canvas. Commutative, associative and
+ * idempotent, so the result does not depend on which device saved first.
+ */
+export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
+	const deleted = new Set<string>([...a.deleted, ...b.deleted]);
+	const byId = new Map<string, Stroke>();
+	for (const s of [...a.strokes, ...b.strokes]) {
+		if (deleted.has(s.id)) continue;
+		const existing = byId.get(s.id);
+		// Strokes are immutable; if two differ anyway, keep a deterministic one.
+		if (!existing || JSON.stringify(s) < JSON.stringify(existing)) byId.set(s.id, s);
+	}
+	return {
+		format: FORMAT,
+		version: FORMAT_VERSION,
+		width: LOGICAL_WIDTH,
+		height: clampHeight(Math.max(a.height, b.height)),
+		strokes: [...byId.values()].sort(compareStrokes),
+		deleted: [...deleted].sort(),
+	};
+}
+
+/** True when both documents have the same visible content and tombstones. */
+export function sameContent(a: InkDoc, b: InkDoc): boolean {
+	if (a.height !== b.height) return false;
+	if (a.strokes.length !== b.strokes.length || a.deleted.length !== b.deleted.length) return false;
+	for (let i = 0; i < a.strokes.length; i++) if (a.strokes[i].id !== b.strokes[i].id) return false;
+	for (let i = 0; i < a.deleted.length; i++) if (a.deleted[i] !== b.deleted[i]) return false;
+	return true;
+}

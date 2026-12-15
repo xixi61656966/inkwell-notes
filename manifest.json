@@ -1,0 +1,9 @@
+{
+	"id": "inkwell-notes",
+	"name": "Inkwell",
+	"version": "0.1.0",
+	"minAppVersion": "1.4.0",
+	"description": "Pressure-sensitive handwriting canvases inside your notes, stored as sync-friendly JSON. Pen writes, finger scrolls.",
+	"author": "Mesoul",
+	"isDesktopOnly": false
+}
