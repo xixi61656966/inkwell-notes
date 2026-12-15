@@ -29,7 +29,7 @@ import {
 	transformStroke,
 } from "../lasso";
 import { InputRouter, PointerAction } from "../input";
-import { MARK_FILL_OPACITY } from "../marks";
+import { DEFAULT_MARK_COLOR, MARK_FILL_OPACITY } from "../marks";
 import { compareStrokes, MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
 import {
 	createImageObject,
@@ -380,7 +380,7 @@ export class InkLayer extends Component {
 	}
 
 	/** Shows (or clears, with null) the selection rectangles of a text drag. */
-	setPreview(rects: number[] | null, color = "#ffb300", style: MarkStyle = "highlight"): void {
+	setPreview(rects: number[] | null, color = DEFAULT_MARK_COLOR, style: MarkStyle = "highlight"): void {
 		this.preview = rects && rects.length ? { rects, color, style } : null;
 		this.schedulePresent();
 	}

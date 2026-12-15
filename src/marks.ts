@@ -3,8 +3,12 @@
 import { MarkStyle, Stroke } from "./model";
 import { PdfInkDoc } from "./pdfModel";
 
-/** Annotation colors offered first for text marks. */
-export const MARK_COLORS: readonly string[] = ["#ffb300", "#1a5cff", "#ff2e7e", "#e50914"];
+/**
+ * Annotation colors offered first for text marks: honey gold, mist blue,
+ * dusty rose, terracotta and sage. Soft enough to highlight under text,
+ * deep enough for underlines and boxes.
+ */
+export const MARK_COLORS: readonly string[] = ["#e2b04a", "#6f9bd1", "#d6849c", "#c8644f", "#7fae8a"];
 export const DEFAULT_MARK_COLOR = MARK_COLORS[0];
 export const DEFAULT_MARK_STYLE: MarkStyle = "highlight";
 

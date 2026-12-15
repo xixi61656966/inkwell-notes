@@ -1,7 +1,16 @@
 import { App, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
-import { AUTO_COLOR, DEFAULT_PALETTE, isHexColor, MAX_PALETTE, nextColorToAdd, sanitizePalette } from "./palette";
+import {
+	AUTO_COLOR,
+	DEFAULT_PALETTE,
+	isHexColor,
+	MAX_PALETTE,
+	migrateColor,
+	migratePalette,
+	nextColorToAdd,
+	sanitizePalette,
+} from "./palette";
 import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
 import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
 import { MARK_STYLES, MarkStyle } from "./model";
@@ -98,9 +107,14 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.penWidth !== "number" || !(s.penWidth > 0)) s.penWidth = DEFAULT_SETTINGS.penWidth;
 	if (typeof s.eraserRadius !== "number" || !(s.eraserRadius > 0)) s.eraserRadius = DEFAULT_SETTINGS.eraserRadius;
 	if (typeof s.showHeaderButton !== "boolean") s.showHeaderButton = DEFAULT_SETTINGS.showHeaderButton;
-	s.palette = sanitizePalette(s.palette);
+	// Old default colors move to the new palette; colors the user picked are kept.
+	s.palette = migratePalette(sanitizePalette(s.palette));
 	if (!isToolColor(s.penColor)) s.penColor = DEFAULT_SETTINGS.penColor;
+	else s.penColor = migrateColor(s.penColor);
 	if (!isToolColor(s.highlighterColor)) s.highlighterColor = DEFAULT_SETTINGS.highlighterColor;
+	else s.highlighterColor = migrateColor(s.highlighterColor);
+	if (isHexColor(s.markColor)) s.markColor = migrateColor(s.markColor);
+	if (isHexColor(s.textColor)) s.textColor = migrateColor(s.textColor);
 	if (typeof s.highlighterWidth !== "number" || !(s.highlighterWidth > 0)) {
 		s.highlighterWidth = DEFAULT_SETTINGS.highlighterWidth;
 	}

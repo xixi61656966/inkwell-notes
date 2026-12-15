@@ -1,6 +1,6 @@
 import { setIcon } from "obsidian";
 import { t } from "../i18n";
-import { excerpt, MARK_COLORS, MarkEntry, markStyleOf } from "../marks";
+import { DEFAULT_MARK_COLOR, excerpt, MARK_COLORS, MarkEntry, markStyleOf } from "../marks";
 import { MARK_STYLES, MarkStyle, Stroke } from "../model";
 import { isHexColor } from "../palette";
 import { markStyleLabel } from "./InkToolbar";
@@ -140,7 +140,7 @@ export class MarkEditor {
 		const custom = colors.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": t("customColor") } });
 		custom.createSpan({ cls: "inkwell-swatch-dot is-rainbow" });
 		const input = colors.createEl("input", { cls: "inkwell-color-input", type: "color" });
-		input.value = isHexColor(this.mark.color) ? this.mark.color : "#ffb300";
+		input.value = isHexColor(this.mark.color) ? this.mark.color : DEFAULT_MARK_COLOR;
 		input.addEventListener("change", () => this.apply({ color: input.value.toLowerCase() }));
 		custom.addEventListener("click", () => {
 			if (typeof input.showPicker === "function") {

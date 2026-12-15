@@ -14,7 +14,7 @@ export const WIDTH_PRESETS: Record<DrawTool, readonly number[]> = {
 };
 
 export const HIGHLIGHTER_OPACITY = 0.35;
-export const DEFAULT_HIGHLIGHTER_COLOR = "#ffd43b";
+export const DEFAULT_HIGHLIGHTER_COLOR = "#ecc25a";
 
 /** Index of the preset closest to `width`. */
 export function nearestPreset(tool: DrawTool, width: number): number {

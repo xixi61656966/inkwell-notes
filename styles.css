@@ -324,7 +324,7 @@
 	color: var(--text-normal);
 	border: 1.5px solid transparent;
 	border-radius: 2px;
-	text-decoration-color: var(--inkwell-swatch, #ffb300);
+	text-decoration-color: var(--inkwell-swatch, #e2b04a);
 	text-decoration-thickness: 2px;
 	pointer-events: none;
 }
@@ -471,7 +471,7 @@
 }
 
 .inkwell-style-glyph.is-highlight {
-	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 45%, transparent);
+	background: color-mix(in srgb, var(--inkwell-swatch, #e2b04a) 45%, transparent);
 }
 .inkwell-style-glyph.is-underline {
 	text-decoration-line: underline;
@@ -488,11 +488,11 @@
 	text-decoration-line: line-through;
 }
 .inkwell-style-glyph.is-box {
-	border-color: var(--inkwell-swatch, #ffb300);
+	border-color: var(--inkwell-swatch, #e2b04a);
 }
 .inkwell-style-glyph.is-comment {
-	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 22%, transparent);
-	box-shadow: inset -5px 5px 0 -2px var(--inkwell-swatch, #ffb300);
+	background: color-mix(in srgb, var(--inkwell-swatch, #e2b04a) 22%, transparent);
+	box-shadow: inset -5px 5px 0 -2px var(--inkwell-swatch, #e2b04a);
 }
 
 .inkwell-popover-style {
@@ -644,7 +644,7 @@
 	border-radius: 10px;
 	background: var(--background-primary);
 	border: 1px solid var(--background-modifier-border);
-	border-left: 4px solid var(--inkwell-swatch, #ffb300);
+	border-left: 4px solid var(--inkwell-swatch, #e2b04a);
 	box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.15));
 	font-size: var(--font-ui-smaller);
 	line-height: 1.45;
@@ -666,7 +666,7 @@
 }
 
 .inkwell-side-kind {
-	color: var(--inkwell-swatch, #ffb300);
+	color: var(--inkwell-swatch, #e2b04a);
 	font-weight: 600;
 }
 
@@ -700,7 +700,7 @@
 	z-index: 3;
 	height: 1.5px;
 	transform-origin: 0 50%;
-	background: var(--inkwell-swatch, #ffb300);
+	background: var(--inkwell-swatch, #e2b04a);
 	opacity: 0.8;
 	pointer-events: none;
 }
@@ -757,7 +757,7 @@
 	text-align: left;
 	white-space: normal;
 	border-radius: 8px;
-	border-left: 4px solid var(--inkwell-swatch, #ffb300);
+	border-left: 4px solid var(--inkwell-swatch, #e2b04a);
 	background: var(--background-secondary);
 	box-shadow: none;
 	cursor: pointer;
@@ -1044,7 +1044,7 @@
 }
 
 .inkwell-swatch-dot.is-rainbow {
-	background: conic-gradient(#e03e3e, #f08c2e, #d4a017, #2f9e5b, #14a3a3, #2f6fe4, #7d4fd6, #e0559b, #e03e3e);
+	background: conic-gradient(#b4533f, #c27c3e, #b08d3c, #5e8061, #3e7c80, #4a6c9b, #7a669e, #b0657a, #b4533f);
 }
 
 /* The native color input is opened from the custom-color button and never shown itself. */

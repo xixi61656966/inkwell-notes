@@ -3,19 +3,58 @@
 /** "auto" is always offered first: it follows the theme's text color (black on light, white on dark). */
 export const AUTO_COLOR = "auto";
 
-/** Chosen to stay readable on both light and dark backgrounds. */
+/**
+ * Muted, refined tones of middle lightness (relative luminance about 0.15–0.29),
+ * so ink reads well on white paper and on dark themes alike.
+ */
 export const DEFAULT_PALETTE: readonly string[] = [
-	"#e03e3e", // red
-	"#f08c2e", // orange
-	"#d4a017", // amber (darker than pure yellow so it shows on white)
-	"#2f9e5b", // green
-	"#14a3a3", // teal
-	"#2f6fe4", // blue
-	"#7d4fd6", // violet
-	"#e0559b", // pink
-	"#9a6b4f", // brown
-	"#868e96", // gray
+	"#b4533f", // brick red
+	"#c27c3e", // caramel
+	"#b08d3c", // antique gold
+	"#5e8061", // sage
+	"#3e7c80", // celadon teal
+	"#4a6c9b", // mist blue
+	"#7a669e", // dusk violet
+	"#b0657a", // dusty rose
+	"#8a6d55", // mocha
+	"#6e7681", // graphite
 ];
+
+/** Default colors of earlier versions, and what each one becomes now. */
+const LEGACY_COLORS: Record<string, string> = {
+	// Pen palette
+	"#e03e3e": "#b4533f",
+	"#f08c2e": "#c27c3e",
+	"#d4a017": "#b08d3c",
+	"#2f9e5b": "#5e8061",
+	"#14a3a3": "#3e7c80",
+	"#2f6fe4": "#4a6c9b",
+	"#7d4fd6": "#7a669e",
+	"#e0559b": "#b0657a",
+	"#9a6b4f": "#8a6d55",
+	"#868e96": "#6e7681",
+	// Highlighter
+	"#ffd43b": "#ecc25a",
+	// PDF text marks
+	"#ffb300": "#e2b04a",
+	"#1a5cff": "#6f9bd1",
+	"#ff2e7e": "#d6849c",
+	"#e50914": "#c8644f",
+};
+
+const OLD_DEFAULT_PALETTE = Object.keys(LEGACY_COLORS).slice(0, 10);
+
+/** The current equivalent of an old default color; any other color is kept as it is. */
+export function migrateColor(color: string): string {
+	return LEGACY_COLORS[color.toLowerCase()] ?? color;
+}
+
+/** An untouched old default palette becomes the new one; a customized palette is kept. */
+export function migratePalette(palette: readonly string[]): string[] {
+	const same =
+		palette.length === OLD_DEFAULT_PALETTE.length && palette.every((c, i) => c.toLowerCase() === OLD_DEFAULT_PALETTE[i]);
+	return same ? [...DEFAULT_PALETTE] : [...palette];
+}
 
 export const MAX_PALETTE = 16;
 
