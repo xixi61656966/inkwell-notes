@@ -3,7 +3,9 @@ import {
 	contentBottom,
 	distanceToSegment,
 	InkPoint,
+	isPenType,
 	normalizePressure,
+	penWidth,
 	smoothInput,
 	strokeHit,
 	strokeOutline,
@@ -103,6 +105,38 @@ describe("pressure", () => {
 		expect(normalizePressure("pen", 0.8)).toBe(0.8);
 		expect(normalizePressure("pen", 0)).toBeGreaterThan(0);
 		expect(normalizePressure("pen", Number.NaN)).toBeGreaterThan(0);
+	});
+});
+
+describe("pen types", () => {
+	it("keeps the original pen unchanged", () => {
+		expect(penWidth(undefined, 4, 0.7, 0)).toBe(widthAtPressure(4, 0.7));
+		expect(penWidth("gel", 4, 0.7, 1)).toBe(widthAtPressure(4, 0.7));
+	});
+
+	it("makes the ballpoint nearly even and the brush very pressure-sensitive", () => {
+		const range = (pen: "ballpoint" | "brush") => penWidth(pen, 4, 1, 0) / penWidth(pen, 4, 0.05, 0);
+		expect(range("ballpoint")).toBeLessThan(1.4);
+		expect(range("brush")).toBeGreaterThan(8);
+	});
+
+	it("gives the fountain pen thick and thin strokes by direction", () => {
+		const along = penWidth("fountain", 4, 0.5, (3 * Math.PI) / 4); // moving along the nib
+		const across = penWidth("fountain", 4, 0.5, Math.PI / 4); // moving across it
+		expect(across).toBeGreaterThan(along * 2);
+	});
+
+	it("uses the pen in the stroke outline", () => {
+		const pts = [0, 0, 0.5, 100, 0, 0.5];
+		const ys = (pen?: "brush" | "ballpoint") =>
+			Math.max(...strokeOutline(pts, 4, 8, pen).filter((_, i) => i % 2 === 1).map(Math.abs));
+		expect(ys("ballpoint")).toBeCloseTo((4 * (0.85 + 0.15)) / 2);
+		expect(ys()).toBeCloseTo(2);
+	});
+
+	it("recognizes valid pen names", () => {
+		expect(isPenType("brush")).toBe(true);
+		expect(isPenType("crayon")).toBe(false);
 	});
 });
 

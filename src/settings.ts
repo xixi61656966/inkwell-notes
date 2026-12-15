@@ -6,6 +6,7 @@ import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
 import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
 import { MARK_STYLES, MarkStyle } from "./model";
 import { DEFAULT_PAPER, isPaper, Paper } from "./paper";
+import { isPenType, PenType } from "./geometry";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -41,6 +42,8 @@ export interface InkwellSettings {
 	marginPdfs: string[];
 	/** "partial" erases only what the eraser touches; "stroke" removes whole strokes. */
 	eraserMode: "partial" | "stroke";
+	/** Pen type for new pen strokes. */
+	penType: PenType;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -62,6 +65,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	defaultPaper: { ...DEFAULT_PAPER },
 	marginPdfs: [],
 	eraserMode: "partial",
+	penType: "gel",
 };
 
 function isToolColor(value: unknown): value is string {
@@ -92,6 +96,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
 	if (!isPaper(s.defaultPaper)) s.defaultPaper = { ...DEFAULT_PAPER };
 	if (s.eraserMode !== "partial" && s.eraserMode !== "stroke") s.eraserMode = DEFAULT_SETTINGS.eraserMode;
+	if (!isPenType(s.penType)) s.penType = DEFAULT_SETTINGS.penType;
 	s.marginPdfs = Array.isArray(s.marginPdfs) ? s.marginPdfs.filter((p): p is string => typeof p === "string") : [];
 	return s;
 }

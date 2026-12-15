@@ -378,11 +378,11 @@ export class InkLayer extends Component {
 		const underneath = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
 		// Selected strokes are drawn on top in present(), where they can move with the drag.
 		for (const s of this.ink.strokes) {
-			live.add(s.id);
+			live.add(cacheKey(s));
 			if (underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
 		}
 		for (const s of this.ink.strokes) if (!underneath(s) && !this.selected.has(s.id)) this.fillStroke(ctx, s, true);
-		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
+		for (const key of [...this.pathCache.keys()]) if (!live.has(key)) this.pathCache.delete(key);
 	}
 
 	private present(): void {
@@ -548,15 +548,54 @@ export class InkLayer extends Component {
 			drawMark(ctx, s.rects, color, s.style ?? "highlight", Boolean(s.note || s.sideNote));
 			return;
 		}
-		let path = cache ? this.pathCache.get(s.id) : undefined;
+		// Keyed by id and version: a stroke moved or resized with the lasso keeps its id.
+		const key = cacheKey(s);
+		let path = cache ? this.pathCache.get(key) : undefined;
 		if (!path) {
-			path = outlinePath(strokeOutline(s.points, s.width));
-			if (cache) this.pathCache.set(s.id, path);
+			path = outlinePath(strokeOutline(s.points, s.width, 8, s.pen));
+			if (cache) this.pathCache.set(key, path);
 		}
-		ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
-		ctx.globalAlpha = s.opacity ?? 1;
+		const color = s.color === AUTO_COLOR ? this.autoColor : s.color;
+		if (s.pen === "pencil") {
+			// Graphite: a slightly see-through fill with a fine grain.
+			ctx.globalAlpha = (s.opacity ?? 1) * 0.9;
+			ctx.fillStyle = this.grainPattern(ctx, color) ?? color;
+		} else {
+			ctx.fillStyle = color;
+			ctx.globalAlpha = s.opacity ?? 1;
+		}
 		ctx.fill(path);
 		ctx.globalAlpha = 1;
+	}
+
+	private readonly grains = new Map<string, CanvasPattern>();
+
+	/** A small tile of the color with uneven transparency, repeated at screen-pixel scale. */
+	private grainPattern(ctx: CanvasRenderingContext2D, color: string): CanvasPattern | null {
+		let pattern = this.grains.get(color);
+		if (!pattern) {
+			const tile = this.canvas.ownerDocument.createElement("canvas");
+			tile.width = tile.height = 48;
+			const t = tile.getContext("2d");
+			if (!t) return null;
+			t.fillStyle = color;
+			t.fillRect(0, 0, 48, 48);
+			const img = t.getImageData(0, 0, 48, 48);
+			// Deterministic noise so the grain does not shimmer between repaints.
+			let seed = 1234567;
+			for (let i = 3; i < img.data.length; i += 4) {
+				seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+				img.data[i] = Math.round(255 * (0.4 + 0.6 * (seed / 0x7fffffff)));
+			}
+			t.putImageData(img, 0, 0);
+			const p = ctx.createPattern(tile, "repeat");
+			if (!p) return null;
+			pattern = p;
+			this.grains.set(color, pattern);
+		}
+		const m = ctx.getTransform();
+		pattern.setTransform(new DOMMatrix([1 / (m.a || 1), 0, 0, 1 / (m.d || 1), 0, 0]));
+		return pattern;
 	}
 
 	// ----- Pointer input -----
@@ -618,6 +657,7 @@ export class InkLayer extends Component {
 				createdAt: Date.now(),
 			};
 			if (style.opacity !== undefined) stroke.opacity = style.opacity;
+			if (style.pen) stroke.pen = style.pen;
 			this.drawing = {
 				pointerId: e.pointerId,
 				stroke,
@@ -1144,6 +1184,11 @@ function outlinePath(outline: number[]): Path2D {
 	}
 	path.closePath();
 	return path;
+}
+
+/** Cache key for a stroke's outline: its id and version (edits keep the id). */
+function cacheKey(s: Stroke): string {
+	return `${s.id}@${s.updatedAt ?? 0}`;
 }
 
 function isDarkTheme(el: HTMLElement): boolean {

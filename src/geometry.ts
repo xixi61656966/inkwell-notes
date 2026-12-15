@@ -8,6 +8,41 @@ export function widthAtPressure(base: number, pressure: number): number {
 	return base * (0.3 + 1.4 * p);
 }
 
+/**
+ * Pen types. "gel" (or none) is the original pressure pen.
+ * - fountain: an italic nib held at 45°: thin along the nib, broad across it.
+ * - ballpoint: nearly even width.
+ * - pencil: thinner, drawn with a grain (see rendering).
+ * - brush: very pressure sensitive, from hairline to broad.
+ */
+export type PenType = "gel" | "fountain" | "ballpoint" | "pencil" | "brush";
+
+export const PEN_TYPES: readonly PenType[] = ["gel", "fountain", "ballpoint", "pencil", "brush"];
+
+export function isPenType(value: unknown): value is PenType {
+	return typeof value === "string" && (PEN_TYPES as readonly string[]).includes(value);
+}
+
+/** Line width for a pen at a pressure, moving in direction `angle` (radians, screen coordinates). */
+export function penWidth(pen: PenType | undefined, base: number, pressure: number, angle: number): number {
+	const p = Math.min(1, Math.max(0, pressure));
+	switch (pen) {
+		case "fountain": {
+			// Broadest when moving perpendicular to the nib (which points to the upper right).
+			const across = Math.abs(Math.sin(angle + Math.PI / 4));
+			return widthAtPressure(base, p) * (0.45 + 0.85 * across);
+		}
+		case "ballpoint":
+			return base * (0.85 + 0.3 * p);
+		case "pencil":
+			return base * (0.55 + 0.6 * p);
+		case "brush":
+			return base * (0.12 + 2.6 * p ** 1.4);
+		default:
+			return widthAtPressure(base, p);
+	}
+}
+
 /** Pointer Events report pressure 0.5 for pressed mice and 0 for some pens on the first event. */
 export function normalizePressure(pointerType: string, pressure: number): number {
 	if (pointerType !== "pen") return 0.5;
@@ -137,11 +172,16 @@ export function smoothInput(prev: InkPoint | null, raw: InkPoint, streamline = 0
  * Polygon (flat x, y list) enclosing a stroke drawn with pressure-dependent
  * width, including round caps. Filling it gives a smooth variable-width line.
  */
-export function strokeOutline(points: readonly number[], baseWidth: number, capSegments = 8): number[] {
+export function strokeOutline(
+	points: readonly number[],
+	baseWidth: number,
+	capSegments = 8,
+	pen?: PenType,
+): number[] {
 	// Centers, skipping points that sit on top of the previous one.
 	const cx: number[] = [];
 	const cy: number[] = [];
-	const r: number[] = [];
+	const pr: number[] = [];
 	for (let i = 0; i + 2 < points.length; i += 3) {
 		const x = points[i];
 		const y = points[i + 1];
@@ -149,16 +189,17 @@ export function strokeOutline(points: readonly number[], baseWidth: number, capS
 		if (n > 0 && Math.hypot(x - cx[n - 1], y - cy[n - 1]) < 0.05) continue;
 		cx.push(x);
 		cy.push(y);
-		r.push(widthAtPressure(baseWidth, points[i + 2]) / 2);
+		pr.push(points[i + 2]);
 	}
 	const n = cx.length;
 	if (n === 0) return [];
 	if (n === 1) {
 		const out: number[] = [];
 		const steps = capSegments * 2;
+		const r0 = penWidth(pen, baseWidth, pr[0], Math.PI / 2) / 2;
 		for (let k = 0; k < steps; k++) {
 			const a = (k / steps) * Math.PI * 2;
-			out.push(cx[0] + Math.cos(a) * r[0], cy[0] + Math.sin(a) * r[0]);
+			out.push(cx[0] + Math.cos(a) * r0, cy[0] + Math.sin(a) * r0);
 		}
 		return out;
 	}
@@ -170,6 +211,7 @@ export function strokeOutline(points: readonly number[], baseWidth: number, capS
 		const b = Math.min(n - 1, i + 1);
 		angle.push(Math.atan2(cy[b] - cy[a], cx[b] - cx[a]));
 	}
+	const r = pr.map((p, i) => penWidth(pen, baseWidth, p, angle[i]) / 2);
 
 	const left: number[] = [];
 	const right: number[] = [];

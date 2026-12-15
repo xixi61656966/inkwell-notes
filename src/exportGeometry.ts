@@ -37,7 +37,7 @@ export function smoothPolygonPath(outline: readonly number[], toPdf: ToPdf): str
 
 /** The filled outline of a freehand stroke, as an SVG path for pdf-lib. */
 export function strokePath(s: Stroke, toPdf: ToPdf): string {
-	return smoothPolygonPath(strokeOutline(s.points, s.width), toPdf);
+	return smoothPolygonPath(strokeOutline(s.points, s.width, 8, s.pen), toPdf);
 }
 
 /** Straight-edged polygon (view coordinates) as an SVG path for pdf-lib. */

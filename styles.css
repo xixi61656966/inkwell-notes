@@ -171,6 +171,31 @@
 	border-color: var(--interactive-accent);
 }
 
+.inkwell-popover-width.has-pens {
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-pen-types,
+.inkwell-width-row {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type {
+	height: 30px;
+	padding: 0 10px;
+	border: 2px solid transparent;
+	border-radius: 8px;
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type.is-active {
+	border-color: var(--interactive-accent);
+}
+
 .inkwell-popover-eraser {
 	display: flex;
 	flex-direction: column;

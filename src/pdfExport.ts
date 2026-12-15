@@ -56,7 +56,8 @@ export function drawInkOnPage(page: PDFPage, ink: PageInk, toPdf: ToPdf, opts: D
 			x: 0,
 			y: 0,
 			color: colorOf(s.color, opts),
-			opacity: s.opacity ?? 1,
+			// Pencil is slightly see-through on screen too (its grain is not exported).
+			opacity: (s.opacity ?? 1) * (s.pen === "pencil" ? 0.85 : 1),
 			borderWidth: 0,
 			blendMode: s.opacity !== undefined ? BlendMode.Multiply : BlendMode.Normal,
 		});

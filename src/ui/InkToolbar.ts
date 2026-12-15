@@ -2,6 +2,7 @@ import { Component, setIcon } from "obsidian";
 import { t } from "../i18n";
 import { MARK_COLORS } from "../marks";
 import { MARK_STYLES, MarkStyle } from "../model";
+import { PEN_TYPES, PenType } from "../geometry";
 import { AUTO_COLOR, isHexColor } from "../palette";
 import type { InkwellSettings } from "../settings";
 import {
@@ -48,6 +49,8 @@ export interface StrokeStyle {
 	color: string;
 	width: number;
 	opacity?: number;
+	/** Pen type (pen tool only; "gel" is stored as no pen). */
+	pen?: PenType;
 }
 
 type PopoverKind = "color" | "width";
@@ -222,7 +225,7 @@ export class InkToolbar extends Component {
 
 	strokeStyle(tool: DrawTool): StrokeStyle {
 		const s = this.host.settings;
-		if (tool === "pen") return { color: s.penColor, width: s.penWidth };
+		if (tool === "pen") return { color: s.penColor, width: s.penWidth, pen: s.penType === "gel" ? undefined : s.penType };
 		return { color: s.highlighterColor, width: s.highlighterWidth, opacity: HIGHLIGHTER_OPACITY };
 	}
 
@@ -475,6 +478,21 @@ export class InkToolbar extends Component {
 		const tool = this.drawTool;
 		const { color, width } = this.strokeStyle(tool);
 		const presets = WIDTH_PRESETS[tool];
+		if (tool === "pen") {
+			// Pen types first, then the thickness presets on a second row.
+			el.addClass("has-pens");
+			const pens = el.createDiv({ cls: "inkwell-pen-types" });
+			for (const pen of PEN_TYPES) {
+				const b = pens.createEl("button", { cls: "inkwell-pen-type", text: t(`pen_${pen}` as const) });
+				b.toggleClass("is-active", this.host.settings.penType === pen);
+				b.addEventListener("click", () => {
+					this.host.settings.penType = pen;
+					void this.host.saveSettings();
+					this.closePopover();
+				});
+			}
+			el = el.createDiv({ cls: "inkwell-width-row" });
+		}
 		const active = nearestPreset(tool, width);
 		const shown =
 			color === AUTO_COLOR

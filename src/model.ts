@@ -12,6 +12,7 @@
  */
 
 import { isPaper, Paper } from "./paper";
+import { isPenType, PenType } from "./geometry";
 
 export const FORMAT = "inkwell";
 export const FORMAT_VERSION = 1;
@@ -32,6 +33,8 @@ export interface Stroke {
 	createdAt: number;
 	/** 0..1; present only for see-through strokes such as the highlighter. */
 	opacity?: number;
+	/** Pen type (absent = the original pressure pen). */
+	pen?: PenType;
 	/**
 	 * Text highlight on a PDF: flat list of x, y, width, height rectangles (one
 	 * per line). Such a mark has no points; it is drawn as filled rectangles.
@@ -157,6 +160,7 @@ export function isStroke(value: unknown): value is Stroke {
 				s.rects.every((n) => typeof n === "number" && Number.isFinite(n)))) &&
 		(s.text === undefined || typeof s.text === "string") &&
 		(s.style === undefined || isMarkStyle(s.style)) &&
+		(s.pen === undefined || isPenType(s.pen)) &&
 		(s.note === undefined || typeof s.note === "string") &&
 		(s.sideNote === undefined || typeof s.sideNote === "string") &&
 		(s.updatedAt === undefined || (typeof s.updatedAt === "number" && Number.isFinite(s.updatedAt))) &&
