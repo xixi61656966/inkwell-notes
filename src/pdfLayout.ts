@@ -1,5 +1,27 @@
 /** Layout math for the PDF view. Pure module, unit tested. */
 
+/** Writable margins around a PDF page, as fractions of the page size (each side). */
+export const MARGIN_X = 0.5;
+export const MARGIN_Y = 0.25;
+
+/**
+ * The writable area of a page in page points: with margins it starts left of
+ * and above the page (negative origin) and is larger than the page.
+ */
+export function writableArea(
+	pageW: number,
+	pageH: number,
+	margins: boolean,
+): { ox: number; oy: number; w: number; h: number } {
+	if (!margins) return { ox: 0, oy: 0, w: pageW, h: pageH };
+	return {
+		ox: -MARGIN_X * pageW,
+		oy: -MARGIN_Y * pageH,
+		w: pageW * (1 + 2 * MARGIN_X),
+		h: pageH * (1 + 2 * MARGIN_Y),
+	};
+}
+
 export const MIN_ZOOM = 0.5;
 export const MAX_ZOOM = 4;
 export const ZOOM_STEPS: readonly number[] = [0.5, 0.67, 0.8, 1, 1.25, 1.5, 2, 2.5, 3, 4];

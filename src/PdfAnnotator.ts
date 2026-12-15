@@ -4,7 +4,7 @@ import { t } from "./i18n";
 import { InputRouter } from "./input";
 import { filterMarks, listMarks, MARK_COLORS } from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
-import { currentPageIndex } from "./pdfLayout";
+import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
 import { openPdfDocument, PdfDocument } from "./pdfjs";
 import { createPdfDoc, mergePdfDocs, pageInk, pdfInkPath, PdfInkDoc, samePdfContent, withPageInk } from "./pdfModel";
 import type { InkwellSettings } from "./settings";
@@ -39,8 +39,14 @@ const SIDE_CARD_MIN_ROOM = 170;
 interface PageEntry {
 	n: number;
 	pageEl: HTMLElement;
-	/** Our element inside the page's paper box; holds the ink canvas. */
+	/** The page's paper box (PDF.js canvas wrapper) the layer is sized to. */
+	paper: HTMLElement | null;
+	/** Our element holding the ink canvas (inside the paper box, or around it with margins). */
 	host: HTMLElement | null;
+	/** Background sheet shown in the writable margins. */
+	sheet: HTMLElement | null;
+	/** Whether the current layer covers the margins. */
+	marginMode: boolean;
 	layer: InkLayer | null;
 	visible: boolean;
 	text: TextBox[] | null;
@@ -78,6 +84,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	/** Our floating UI (toolbar, popovers, editor, side card, list) over the reader. */
 	private uiEl!: HTMLElement;
 	private hidden = false;
+	/** Writable margins around the pages (remembered per PDF). */
+	private margins: boolean;
 
 	constructor(
 		private readonly view: FileView,
@@ -88,6 +96,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.path = pdfInkPath(host.settings.folder, file.path);
 		this.doc = createPdfDoc(file.path);
 		this.router = new InputRouter(host.settings.inputMode);
+		this.margins = host.settings.marginPdfs.includes(file.path);
 	}
 
 	private get root(): HTMLElement {
@@ -112,20 +121,24 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			clearConfirmLabel: t("clearPageConfirm"),
 			textTool: true,
 			readTool: true,
-			extra: [{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() }],
+			extra: [
+				{ id: "margins", icon: "frame", label: t("pdfMargins"), onClick: () => this.toggleMargins() },
+				{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() },
+			],
 		});
 		this.addChild(this.toolbar);
+		this.toolbar.setButtonActive("margins", this.margins);
+		root.toggleClass("inkwell-margins", this.margins);
 		this.register(this.toolbar.onToolChange((tool) => this.onToolChange(tool)));
 		this.onToolChange(this.toolbar.tool);
 
 		this.host.attachView(this);
 		this.register(() => this.host.detachView(this));
 
+		// The reader resizes a page's paper box when zooming: follow it.
 		this.resize = new ResizeObserver((items) => {
 			for (const item of items) {
-				for (const e of this.entries.values()) {
-					if (e.host === item.target && e.layer) e.layer.layout(e.host.clientWidth);
-				}
+				for (const e of this.entries.values()) if (e.paper === item.target) this.positionHost(e);
 			}
 			this.repositionFloating();
 		});
@@ -157,6 +170,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		for (const e of this.entries.values()) this.releaseLayer(e);
 		this.entries.clear();
 		this.uiEl.remove();
+		this.root.removeClass("inkwell-margins");
+		this.root.style.removeProperty("--inkwell-page-gap");
 		this.root.removeClass("inkwell-pdf-host");
 		this.root.removeClass("inkwell-drawing");
 		if (this.pdf) void this.pdf.destroy();
@@ -270,7 +285,18 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			if (!e) {
 				const n = Number(pageEl.getAttribute("data-page-number"));
 				if (!Number.isInteger(n) || n < 1) continue;
-				e = { n, pageEl, host: null, layer: null, visible: false, text: null, textLoading: null };
+				e = {
+					n,
+					pageEl,
+					paper: null,
+					host: null,
+					sheet: null,
+					marginMode: false,
+					layer: null,
+					visible: false,
+					text: null,
+					textLoading: null,
+				};
 				this.entries.set(pageEl, e);
 				this.intersection.observe(pageEl);
 			}
@@ -299,43 +325,108 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	private async ensureLayer(e: PageEntry): Promise<void> {
 		const paper = e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR);
 		if (!paper) return; // not rendered yet; the next DOM change brings us back
-		if (e.host && e.host.parentElement === paper && e.layer) return;
+		const margins = this.margins;
+		// Normally inside the paper box, so PDF.js's live zoom transforms move the ink too
+		// and it shares a compositing group with the PDF canvas (for multiply). With
+		// writable margins it sits on the page element (which does not clip) around the paper.
+		const parent = margins ? e.pageEl : paper;
+		if (e.host && e.host.parentElement === parent && e.layer && e.marginMode === margins && e.paper === paper) {
+			this.positionHost(e);
+			return;
+		}
 		const size = await this.pageSize(e.n);
 		if (!size || !e.visible) return;
+		if (e.layer && e.marginMode !== margins) this.releaseLayer(e, true);
 
-		// Inside the paper box, so PDF.js's own live zoom transforms move the ink too,
-		// and the ink shares a compositing group with the PDF canvas (for multiply).
 		if (this.win.getComputedStyle(paper).position === "static") paper.style.position = "relative";
+		if (e.paper !== paper) {
+			if (e.paper) this.resize?.unobserve(e.paper);
+			e.paper = paper;
+			this.resize?.observe(paper);
+		}
 		if (!e.host) {
 			e.host = paper.ownerDocument.createElement("div");
 			e.host.className = "inkwell-native-host";
 		}
-		if (e.host.parentElement !== paper) paper.appendChild(e.host);
+		e.host.toggleClass("is-margins", margins);
+		if (e.host.parentElement !== parent) parent.appendChild(e.host);
+		if (margins && !e.sheet) {
+			// The light "paper" shown in the margins, behind the PDF page.
+			e.sheet = paper.ownerDocument.createElement("div");
+			e.sheet.className = "inkwell-margin-sheet";
+			e.pageEl.prepend(e.sheet);
+		}
 		if (!e.layer) {
-			const layer = new InkLayer(e.host, this, size.width, size.height, size.width / 1000, "inkwell-pdf-ink");
+			const area = writableArea(size.width, size.height, margins);
+			const layer = new InkLayer(e.host, this, area.w, area.h, size.width / 1000, "inkwell-pdf-ink");
 			layer.setFluid(true);
+			layer.setOrigin(area.ox, area.oy);
 			this.addChild(layer);
 			this.layerEntry.set(layer, e);
 			e.layer = layer;
+			e.marginMode = margins;
 			layer.setInk(pageInk(this.doc, e.n), false);
-			this.resize?.observe(e.host);
 		}
-		e.layer.layout(e.host.clientWidth || paper.clientWidth);
+		this.positionHost(e);
 		if (this.toolbar.tool === "text") void this.loadText(e);
 		this.updateToolbar();
 	}
 
-	private releaseLayer(e: PageEntry): void {
-		if (e.layer && !e.layer.isBusy()) {
+	/** Sizes the layer (and the margin sheet) to the page's paper box. */
+	private positionHost(e: PageEntry): void {
+		const paper = e.paper;
+		const host = e.host;
+		if (!paper || !host || !e.layer) return;
+		if (e.marginMode) {
+			const pw = paper.clientWidth;
+			const ph = paper.clientHeight;
+			const area = writableArea(pw, ph, true);
+			// Room between pages for the top and bottom margins: one value for every page
+			// (pages off screen included), so nothing jumps while scrolling.
+			this.root.style.setProperty("--inkwell-page-gap", `${Math.round(MARGIN_Y * ph)}px`);
+			for (const el of [host, e.sheet]) {
+				if (!el) continue;
+				el.style.left = `${paper.offsetLeft + area.ox}px`;
+				el.style.top = `${paper.offsetTop + area.oy}px`;
+				el.style.width = `${area.w}px`;
+				el.style.height = `${area.h}px`;
+			}
+			e.layer.layout(area.w);
+		} else {
+			e.layer.layout(host.clientWidth || paper.clientWidth);
+		}
+	}
+
+	/** Removes a page's layer (kept while a pen is on it, unless `force`). */
+	private releaseLayer(e: PageEntry, force = false): void {
+		if (e.layer && (force || !e.layer.isBusy())) {
 			this.layerEntry.delete(e.layer);
 			this.removeChild(e.layer);
 			e.layer = null;
 		}
-		if (e.host && !e.layer) {
-			this.resize?.unobserve(e.host);
-			e.host.remove();
-			e.host = null;
-		}
+		if (e.layer) return;
+		e.host?.remove();
+		e.host = null;
+		e.sheet?.remove();
+		e.sheet = null;
+		if (e.paper) this.resize?.unobserve(e.paper);
+		e.paper = null;
+	}
+
+	/** Turns writable margins around this PDF's pages on or off. */
+	private toggleMargins(): void {
+		this.margins = !this.margins;
+		const list = new Set(this.host.settings.marginPdfs);
+		if (this.margins) list.add(this.file.path);
+		else list.delete(this.file.path);
+		this.host.settings.marginPdfs = [...list];
+		void this.host.saveSettings();
+		this.root.toggleClass("inkwell-margins", this.margins);
+		if (!this.margins) this.root.style.removeProperty("--inkwell-page-gap");
+		this.toolbar.setButtonActive("margins", this.margins);
+		this.closeEditor();
+		for (const e of this.entries.values()) this.releaseLayer(e, true);
+		this.scan();
 	}
 
 	private entryFor(n: number): PageEntry | null {

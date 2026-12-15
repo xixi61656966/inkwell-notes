@@ -102,6 +102,8 @@ export class InkLayer extends Component {
 	private cssWidth = 0;
 	/** Fluid layers fill their parent (CSS 100%) instead of setting a pixel size. */
 	private fluid = false;
+	private originX = 0;
+	private originY = 0;
 
 	private readonly active = new Map<number, ActivePointer>();
 	private drawing: {
@@ -249,7 +251,16 @@ export class InkLayer extends Component {
 		const rect = this.canvas.getBoundingClientRect();
 		const sx = rect.width > 0 ? this.logicalWidth / rect.width : 1;
 		const sy = rect.height > 0 ? this.logicalHeight / rect.height : sx;
-		return { x: (clientX - rect.left) * sx, y: (clientY - rect.top) * sy };
+		return { x: this.originX + (clientX - rect.left) * sx, y: this.originY + (clientY - rect.top) * sy };
+	}
+
+	/**
+	 * Logical coordinate shown at the canvas's top-left corner. PDF pages with
+	 * writable margins start left of and above the page (negative coordinates).
+	 */
+	setOrigin(x: number, y: number): void {
+		this.originX = x;
+		this.originY = y;
 	}
 
 	/** Changes the logical size; call `layout` afterwards to apply it. */
@@ -296,7 +307,12 @@ export class InkLayer extends Component {
 		const s = this.ink.strokes.find((m) => m.id === id);
 		if (!s?.rects || s.rects.length < 4) return null;
 		const k = this.scale;
-		return { x: s.rects[0] * k, y: s.rects[1] * k, w: s.rects[2] * k, h: s.rects[3] * k };
+		return {
+			x: (s.rects[0] - this.originX) * k,
+			y: (s.rects[1] - this.originY) * k,
+			w: s.rects[2] * k,
+			h: s.rects[3] * k,
+		};
 	}
 
 	/** The topmost text highlight at (x, y) in logical units, if any. */
@@ -338,7 +354,7 @@ export class InkLayer extends Component {
 
 	private applyTransform(ctx: CanvasRenderingContext2D): void {
 		const k = this.dpr * this.scale;
-		ctx.setTransform(k, 0, 0, k, 0, 0);
+		ctx.setTransform(k, 0, 0, k, -this.originX * k, -this.originY * k);
 	}
 
 	/** Repaints everything (after load, erase, undo, sync, resize or theme change). */
@@ -920,16 +936,18 @@ export class InkLayer extends Component {
 		let ax: number;
 		let top: number;
 		let bottom: number;
+		const ox = this.originX;
+		const oy = this.originY;
 		if (hasSelection && this.selBounds) {
 			const b = this.selBounds;
-			ax = rect.left + (b.x + b.w / 2) * k;
-			top = rect.top + b.y * k - 10;
-			bottom = rect.top + (b.y + b.h) * k + 14;
+			ax = rect.left + (b.x - ox + b.w / 2) * k;
+			top = rect.top + (b.y - oy) * k - 10;
+			bottom = rect.top + (b.y - oy + b.h) * k + 14;
 		} else {
 			const p = this.pasteAt as { x: number; y: number };
-			ax = rect.left + p.x * k;
-			top = rect.top + p.y * k - 10;
-			bottom = rect.top + p.y * k + 10;
+			ax = rect.left + (p.x - ox) * k;
+			top = rect.top + (p.y - oy) * k - 10;
+			bottom = rect.top + (p.y - oy) * k + 10;
 		}
 		const w = bar.offsetWidth;
 		const h = bar.offsetHeight;

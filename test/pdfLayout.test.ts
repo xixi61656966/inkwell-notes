@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { clampZoom, currentPageIndex, fitScale, MAX_ZOOM, MIN_ZOOM, stepZoom } from "../src/pdfLayout";
+import { clampZoom, currentPageIndex, fitScale, MAX_ZOOM, MIN_ZOOM, stepZoom, writableArea } from "../src/pdfLayout";
+
+describe("writableArea", () => {
+	it("is the page itself without margins", () => {
+		expect(writableArea(600, 800, false)).toEqual({ ox: 0, oy: 0, w: 600, h: 800 });
+	});
+
+	it("extends half a page sideways and a quarter page up and down with margins", () => {
+		expect(writableArea(600, 800, true)).toEqual({ ox: -300, oy: -200, w: 1200, h: 1200 });
+	});
+});
 
 describe("zoom", () => {
 	it("clamps", () => {

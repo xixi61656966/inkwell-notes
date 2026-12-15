@@ -278,6 +278,12 @@ export default class InkwellPlugin extends Plugin {
 
 	/** Moves the ink file along with a renamed or moved PDF. Ink is never deleted. */
 	private async onPdfRenamed(file: TFile, oldPath: string): Promise<void> {
+		// Keep per-PDF preferences with the renamed file.
+		const i = this.settings.marginPdfs.indexOf(oldPath);
+		if (i >= 0) {
+			this.settings.marginPdfs[i] = file.path;
+			void this.saveSettings();
+		}
 		const from = pdfInkPath(this.settings.folder, oldPath);
 		const to = pdfInkPath(this.settings.folder, file.path);
 		const ink = this.app.vault.getAbstractFileByPath(from);

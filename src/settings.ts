@@ -37,6 +37,8 @@ export interface InkwellSettings {
 	shapeSnap: boolean;
 	/** Paper for new canvases. */
 	defaultPaper: Paper;
+	/** PDFs (vault paths) shown with writable margins around their pages. */
+	marginPdfs: string[];
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -56,6 +58,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	showPdfTools: true,
 	shapeSnap: true,
 	defaultPaper: { ...DEFAULT_PAPER },
+	marginPdfs: [],
 };
 
 function isToolColor(value: unknown): value is string {
@@ -85,6 +88,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
 	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
 	if (!isPaper(s.defaultPaper)) s.defaultPaper = { ...DEFAULT_PAPER };
+	s.marginPdfs = Array.isArray(s.marginPdfs) ? s.marginPdfs.filter((p): p is string => typeof p === "string") : [];
 	return s;
 }
 

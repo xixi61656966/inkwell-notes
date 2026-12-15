@@ -883,6 +883,32 @@
 	pointer-events: none !important;
 }
 
+/* Writable margins: room between pages, a light sheet around each page, and the
+   layer extended over it (positioned by code around the paper box). */
+.inkwell-margins .pdfViewer .page {
+	margin-top: var(--inkwell-page-gap, 120px) !important;
+	margin-bottom: var(--inkwell-page-gap, 120px) !important;
+}
+
+.inkwell-native-host.is-margins {
+	inset: auto;
+}
+
+.inkwell-margin-sheet {
+	position: absolute;
+	z-index: -1;
+	border-radius: 6px;
+	background: var(--inkwell-margin-bg, #ffffff);
+	border: 1px dashed rgba(60, 90, 140, 0.35);
+	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+	pointer-events: none;
+}
+
+.theme-dark .pdf-container.mod-themed .inkwell-margin-sheet {
+	--inkwell-margin-bg: var(--pdf-page-background, #1e1e1e);
+	border-color: rgba(255, 255, 255, 0.2);
+}
+
 .inkwell-over-mark .page .textLayer {
 	cursor: pointer;
 }
