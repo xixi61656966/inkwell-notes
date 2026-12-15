@@ -8,6 +8,7 @@ import {
 	createTextObject,
 	imageBox,
 	isImagePath,
+	objectAt,
 	retextObject,
 	TEXT_LINE_HEIGHT,
 	textObjectAt,
@@ -118,6 +119,16 @@ describe("image objects", () => {
 		const s = createImageObject("Attachments/a.png", [0, 0, 10, 10]);
 		expect(isStroke(s)).toBe(true);
 		expect(isStroke({ ...s, src: "" })).toBe(false);
+	});
+
+	it("are grabbed under text boxes, topmost first", () => {
+		const a = createImageObject("a.png", [0, 0, 100, 100]);
+		const b = createImageObject("b.png", [50, 50, 100, 100]);
+		const text = createTextObject("x", 60, 60, 20, "auto", 100, measure);
+		expect(objectAt([a, b], 70, 70)?.id).toBe(b.id);
+		expect(objectAt([a, b], 10, 10)?.id).toBe(a.id);
+		expect(objectAt([text, a, b], 62, 62)?.id).toBe(text.id);
+		expect(objectAt([a, b], 300, 300)).toBeNull();
 	});
 
 	it("recognizes image files", () => {

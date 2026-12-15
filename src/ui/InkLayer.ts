@@ -35,6 +35,7 @@ import {
 	createImageObject,
 	createTextObject,
 	imageBox,
+	objectAt,
 	retextObject,
 	TEXT_FONT_FAMILY,
 	TEXT_LINE_HEIGHT,
@@ -774,6 +775,9 @@ export class InkLayer extends Component {
 
 		if (action === "lasso") {
 			this.lassoDown(e.pointerId, x, y);
+		} else if (action === "type") {
+			// Pressing on a text box may drag it; a tap edits it (on release).
+			this.grabObject(e.pointerId, x, y, true);
 		} else if (action === "select") {
 			this.host.onTextSelect?.(this, "start", x, y, { clientX: e.clientX, clientY: e.clientY, moved: false });
 		} else if (action === "draw") {
@@ -853,7 +857,7 @@ export class InkLayer extends Component {
 		}
 		e.preventDefault();
 		if (Math.hypot(e.clientX - a.startX, e.clientY - a.startY) > 4) a.moved = true;
-		if (a.action === "lasso") {
+		if (a.action === "lasso" || (a.action === "type" && this.selDrag?.pointerId === e.pointerId)) {
 			const { x, y } = this.toLogical(e);
 			this.lassoMove(x, y);
 			return;
@@ -941,10 +945,21 @@ export class InkLayer extends Component {
 			const { x, y } = this.toLogical(e);
 			this.lassoUp(x, y, a.moved, e.type === "pointercancel");
 		} else if (a.action === "type") {
-			if (e.type !== "pointercancel" && !a.moved) {
-				const { x, y } = this.toLogical(e);
-				this.typeAt(x, y);
+			const { x, y } = this.toLogical(e);
+			const cancelled = e.type === "pointercancel";
+			const d = this.selDrag?.pointerId === e.pointerId ? this.selDrag : null;
+			if (d) {
+				// A text box was pressed: dragged → moved; tapped → edited below.
+				this.selDrag = null;
+				const moved = a.moved && !cancelled && !isIdentity(d.t);
+				const before = this.selectedStrokes();
+				this.clearSelection(!moved);
+				if (moved) {
+					this.commitEdit({ kind: "update", before, after: before.map((s) => transformStroke(s, d.t)) });
+					return;
+				}
 			}
+			if (!cancelled && !a.moved) this.typeAt(x, y);
 		} else if (a.action === "select") {
 			const { x, y } = this.toLogical(e);
 			// A cancelled gesture (e.g. the system took over) only clears the preview.
@@ -1186,8 +1201,23 @@ export class InkLayer extends Component {
 				return;
 			}
 		}
+		// Pressing on a picture or text box picks it up directly: drag to move, tap to select.
+		if (this.grabObject(pointerId, x, y, false)) return;
 		this.clearSelection();
 		this.lassoPath = [x, y];
+	}
+
+	/**
+	 * Selects the object under (x, y), if any, and starts moving it with this
+	 * pointer. `textOnly` limits it to text boxes (the text tool).
+	 */
+	private grabObject(pointerId: number, x: number, y: number, textOnly: boolean): boolean {
+		const obj = textOnly ? textObjectAt(this.ink.strokes, x, y) : objectAt(this.ink.strokes, x, y);
+		if (!obj) return false;
+		this.select([obj.id]);
+		this.removeBar();
+		this.selDrag = { pointerId, mode: "move", sx: x, sy: y, t: IDENTITY };
+		return true;
 	}
 
 	private lassoMove(x: number, y: number): void {
@@ -1315,6 +1345,14 @@ export class InkLayer extends Component {
 				sw.addEventListener("click", () => this.recolorSelection(c));
 			}
 			bar.createDiv({ cls: "inkwell-sep" });
+			const only = this.selected.size === 1 ? this.selectedStrokes()[0] : undefined;
+			if (only?.object === "text" && only.box) {
+				const box = only.box;
+				button("type", t("editText"), () => {
+					this.host.toolbar.selectTool("type"); // also drops the selection
+					this.openTextEditor(only, box[0], box[1]);
+				});
+			}
 			button("copy-plus", t("lassoDuplicate"), () => this.duplicateSelection());
 			button("copy", t("lassoCopy"), () => this.copySelection());
 			button("scissors", t("lassoCut"), () => {

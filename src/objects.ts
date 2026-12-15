@@ -181,6 +181,21 @@ export function textObjectAt(strokes: readonly Stroke[], x: number, y: number): 
 	return null;
 }
 
+/**
+ * The object (text box or image) a press at (x, y) grabs: text boxes first,
+ * since they are drawn above images; the topmost of each kind.
+ */
+export function objectAt(strokes: readonly Stroke[], x: number, y: number): Stroke | null {
+	const text = textObjectAt(strokes, x, y);
+	if (text) return text;
+	for (let i = strokes.length - 1; i >= 0; i--) {
+		const s = strokes[i];
+		const b = s.box;
+		if (s.object === "image" && b && x >= b[0] && x <= b[0] + b[2] && y >= b[1] && y <= b[1] + b[3]) return s;
+	}
+	return null;
+}
+
 /** Image file extensions that can be inserted. */
 export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"];
 
