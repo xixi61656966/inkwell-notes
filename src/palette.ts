@@ -4,45 +4,39 @@
 export const AUTO_COLOR = "auto";
 
 /**
- * Muted, refined tones of middle lightness (relative luminance about 0.15–0.29),
- * so ink reads well on white paper and on dark themes alike.
+ * Pure, vivid colors in the spirit of the four annotation colors (amber
+ * #ffb300, blue #1a5cff, pink #ff2e7e, red #e50914), which are part of it.
  */
 export const DEFAULT_PALETTE: readonly string[] = [
-	"#b4533f", // brick red
-	"#c27c3e", // caramel
-	"#b08d3c", // antique gold
-	"#5e8061", // sage
-	"#3e7c80", // celadon teal
-	"#4a6c9b", // mist blue
-	"#7a669e", // dusk violet
-	"#b0657a", // dusty rose
-	"#8a6d55", // mocha
-	"#6e7681", // graphite
+	"#e50914", // red
+	"#ff6a00", // orange
+	"#ffb300", // amber
+	"#00b37e", // emerald
+	"#00a3ff", // sky blue
+	"#1a5cff", // blue
+	"#7b2cff", // violet
+	"#ff2e7e", // pink
+	"#8b5a2b", // brown
+	"#6b7280", // gray
 ];
 
-/** Default colors of earlier versions, and what each one becomes now. */
-const LEGACY_COLORS: Record<string, string> = {
-	// Pen palette
-	"#e03e3e": "#b4533f",
-	"#f08c2e": "#c27c3e",
-	"#d4a017": "#b08d3c",
-	"#2f9e5b": "#5e8061",
-	"#14a3a3": "#3e7c80",
-	"#2f6fe4": "#4a6c9b",
-	"#7d4fd6": "#7a669e",
-	"#e0559b": "#b0657a",
-	"#9a6b4f": "#8a6d55",
-	"#868e96": "#6e7681",
-	// Highlighter
-	"#ffd43b": "#ecc25a",
-	// PDF text marks
-	"#ffb300": "#e2b04a",
-	"#1a5cff": "#6f9bd1",
-	"#ff2e7e": "#d6849c",
-	"#e50914": "#c8644f",
-};
+/** Default pen palettes of earlier versions, in the same order as DEFAULT_PALETTE. */
+const OLD_PALETTES: readonly (readonly string[])[] = [
+	["#e03e3e", "#f08c2e", "#d4a017", "#2f9e5b", "#14a3a3", "#2f6fe4", "#7d4fd6", "#e0559b", "#9a6b4f", "#868e96"],
+	["#b4533f", "#c27c3e", "#b08d3c", "#5e8061", "#3e7c80", "#4a6c9b", "#7a669e", "#b0657a", "#8a6d55", "#6e7681"],
+];
 
-const OLD_DEFAULT_PALETTE = Object.keys(LEGACY_COLORS).slice(0, 10);
+/** Other default colors of earlier versions (highlighter, PDF marks), and what each one becomes now. */
+const LEGACY_COLORS: Record<string, string> = {
+	"#ffd43b": "#ffb300",
+	"#ecc25a": "#ffb300",
+	"#e2b04a": "#ffb300",
+	"#6f9bd1": "#1a5cff",
+	"#d6849c": "#ff2e7e",
+	"#c8644f": "#e50914",
+	"#7fae8a": "#00b37e",
+};
+for (const old of OLD_PALETTES) old.forEach((c, i) => (LEGACY_COLORS[c] = DEFAULT_PALETTE[i]));
 
 /** The current equivalent of an old default color; any other color is kept as it is. */
 export function migrateColor(color: string): string {
@@ -51,8 +45,9 @@ export function migrateColor(color: string): string {
 
 /** An untouched old default palette becomes the new one; a customized palette is kept. */
 export function migratePalette(palette: readonly string[]): string[] {
-	const same =
-		palette.length === OLD_DEFAULT_PALETTE.length && palette.every((c, i) => c.toLowerCase() === OLD_DEFAULT_PALETTE[i]);
+	const same = OLD_PALETTES.some(
+		(old) => palette.length === old.length && palette.every((c, i) => c.toLowerCase() === old[i]),
+	);
 	return same ? [...DEFAULT_PALETTE] : [...palette];
 }
 

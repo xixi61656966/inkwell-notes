@@ -40,24 +40,31 @@ describe("palette", () => {
 		expect(new Set(DEFAULT_PALETTE).size).toBe(DEFAULT_PALETTE.length);
 	});
 
-	it("moves old default colors to the new palette and keeps custom ones", () => {
-		const old = ["#e03e3e", "#f08c2e", "#d4a017", "#2f9e5b", "#14a3a3", "#2f6fe4", "#7d4fd6", "#e0559b", "#9a6b4f", "#868e96"];
-		expect(migratePalette(old)).toEqual(DEFAULT_PALETTE);
-		expect(migratePalette(old.map((c) => c.toUpperCase()))).toEqual(DEFAULT_PALETTE);
-		const custom = [...old.slice(0, 9), "#123456"];
+	it("moves both older default palettes to the new one and keeps custom ones", () => {
+		const first = ["#e03e3e", "#f08c2e", "#d4a017", "#2f9e5b", "#14a3a3", "#2f6fe4", "#7d4fd6", "#e0559b", "#9a6b4f", "#868e96"];
+		const muted = ["#b4533f", "#c27c3e", "#b08d3c", "#5e8061", "#3e7c80", "#4a6c9b", "#7a669e", "#b0657a", "#8a6d55", "#6e7681"];
+		for (const old of [first, muted]) {
+			expect(migratePalette(old)).toEqual(DEFAULT_PALETTE);
+			expect(migratePalette(old.map((c) => c.toUpperCase()))).toEqual(DEFAULT_PALETTE);
+			old.forEach((c, i) => expect(migrateColor(c)).toBe(DEFAULT_PALETTE[i]));
+		}
+		const custom = [...first.slice(0, 9), "#123456"];
 		expect(migratePalette(custom)).toEqual(custom);
-		old.forEach((c, i) => expect(migrateColor(c)).toBe(DEFAULT_PALETTE[i]));
 		expect(migrateColor("#123456")).toBe("#123456");
 	});
 
-	it("moves old highlighter and mark defaults to the new ones", () => {
+	it("keeps the four annotation colors and builds the palette around them", () => {
+		expect(MARK_COLORS).toEqual(["#ffb300", "#1a5cff", "#ff2e7e", "#e50914"]);
+		expect(DEFAULT_MARK_COLOR).toBe("#ffb300");
+		for (const c of MARK_COLORS) expect(DEFAULT_PALETTE).toContain(c);
+		// The muted defaults of the previous version return to them.
+		expect(["#e2b04a", "#6f9bd1", "#d6849c", "#c8644f"].map(migrateColor)).toEqual(MARK_COLORS);
 		expect(migrateColor("#ffd43b")).toBe(DEFAULT_HIGHLIGHTER_COLOR);
-		expect(["#ffb300", "#1a5cff", "#ff2e7e", "#e50914"].map(migrateColor)).toEqual(MARK_COLORS.slice(0, 4));
-		expect(MARK_COLORS.every(isHexColor)).toBe(true);
-		expect(DEFAULT_MARK_COLOR).toBe(MARK_COLORS[0]);
+		expect(migrateColor("#ecc25a")).toBe(DEFAULT_HIGHLIGHTER_COLOR);
+		expect(migrateColor("#ffb300")).toBe("#ffb300");
 	});
 
-	it("new pen colors are readable on white and on a dark theme", () => {
+	it("pen colors stay visible on white and on a dark theme", () => {
 		const lum = (hex: string) => {
 			const [r, g, b] = [1, 3, 5].map((i) => {
 				const v = parseInt(hex.slice(i, i + 2), 16) / 255;
@@ -67,8 +74,9 @@ describe("palette", () => {
 		};
 		for (const c of DEFAULT_PALETTE) {
 			const l = lum(c);
-			expect(1.05 / (l + 0.05)).toBeGreaterThan(3); // on white
-			expect((l + 0.05) / (lum("#1e1e1e") + 0.05)).toBeGreaterThan(2.9); // on Obsidian's dark background
+			// Bright colors like amber are lighter on white; they must still show.
+			expect(1.05 / (l + 0.05)).toBeGreaterThan(1.7); // on white
+			expect((l + 0.05) / (lum("#1e1e1e") + 0.05)).toBeGreaterThan(2.5); // on Obsidian's dark background
 		}
 	});
 
