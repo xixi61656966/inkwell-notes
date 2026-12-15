@@ -1,6 +1,7 @@
 import { Component, setIcon } from "obsidian";
 import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
 import type { Op } from "../history";
+import { recognizeShape } from "../shapes";
 import { t } from "../i18n";
 import {
 	Bounds,
@@ -57,7 +58,14 @@ export interface InkLayerHost {
 	applyEdit(layer: InkLayer, op: Op): PageInk;
 	/** Positioned element over the surface where floating controls (the lasso bar) go. */
 	floatingContainer(): HTMLElement;
+	/** Whether pausing at the end of a stroke turns it into a clean shape. */
+	snapShapes(): boolean;
 }
+
+/** How long the pen must rest at the end of a stroke before it snaps to a shape. */
+const SNAP_HOLD_MS = 500;
+/** Movement (CSS px) that still counts as resting. */
+const SNAP_HOLD_SLOP = 4;
 
 interface ActivePointer {
 	action: PointerAction | "select" | "lasso";
@@ -101,7 +109,13 @@ export class InkLayer extends Component {
 		last: InkPoint;
 		lastRaw: InkPoint;
 		constantPressure: boolean;
+		/** Became a clean shape after the pen rested; further movement is ignored. */
+		snapped: boolean;
+		/** Where the pen started resting (CSS px), for hold-to-snap. */
+		holdX: number;
+		holdY: number;
 	} | null = null;
+	private holdTimer: number | null = null;
 	private erased: Stroke[] = [];
 	/** Live text selection shown while dragging with the text tool. */
 	private preview: { rects: number[]; color: string; style: MarkStyle } | null = null;
@@ -172,6 +186,7 @@ export class InkLayer extends Component {
 	}
 
 	onunload(): void {
+		this.clearHold();
 		this.removeBar();
 		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
 		this.frame = null;
@@ -510,7 +525,17 @@ export class InkLayer extends Component {
 				createdAt: Date.now(),
 			};
 			if (style.opacity !== undefined) stroke.opacity = style.opacity;
-			this.drawing = { pointerId: e.pointerId, stroke, last: first, lastRaw: first, constantPressure: highlighter };
+			this.drawing = {
+				pointerId: e.pointerId,
+				stroke,
+				last: first,
+				lastRaw: first,
+				constantPressure: highlighter,
+				snapped: false,
+				holdX: e.clientX,
+				holdY: e.clientY,
+			};
+			this.armHold();
 			this.schedulePresent();
 		} else if (action === "erase") {
 			this.erased = [];
@@ -560,6 +585,13 @@ export class InkLayer extends Component {
 		}
 		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
 			const d = this.drawing;
+			if (d.snapped) return; // the shape is final; lifting the pen commits it
+			// Moving on restarts the wait for a pause.
+			if (Math.hypot(e.clientX - d.holdX, e.clientY - d.holdY) > SNAP_HOLD_SLOP) {
+				d.holdX = e.clientX;
+				d.holdY = e.clientY;
+				this.armHold();
+			}
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
 			for (const ev of events.length ? events : [e]) {
 				const { x, y } = this.toLogical(ev);
@@ -602,8 +634,9 @@ export class InkLayer extends Component {
 			else this.host.onTextSelect?.(this, "end", x, y, { clientX: e.clientX, clientY: e.clientY, moved: a.moved });
 		} else if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
 			const d = this.drawing;
+			this.clearHold();
 			// Smoothing lags slightly behind the pen; finish where the pen actually lifted.
-			if (Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5 * this.widthScale) {
+			if (!d.snapped && Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5 * this.widthScale) {
 				d.stroke.points.push(d.lastRaw.x, d.lastRaw.y, d.last.p);
 			}
 			const stroke = { ...d.stroke, points: roundPoints(d.stroke.points) };
@@ -614,6 +647,35 @@ export class InkLayer extends Component {
 			this.erased = [];
 			if (erased.length) this.host.onEraseEnd(this, erased);
 		}
+	}
+
+	// ----- Hold to snap a shape -----
+
+	private armHold(): void {
+		this.clearHold();
+		if (!this.host.snapShapes()) return;
+		this.holdTimer = window.setTimeout(() => {
+			this.holdTimer = null;
+			this.snapDrawing();
+		}, SNAP_HOLD_MS);
+	}
+
+	private clearHold(): void {
+		if (this.holdTimer !== null) window.clearTimeout(this.holdTimer);
+		this.holdTimer = null;
+	}
+
+	/** The pen rested: replace the stroke in progress with the shape it looks like. */
+	private snapDrawing(): void {
+		const d = this.drawing;
+		if (!d || d.snapped) return;
+		const shape = recognizeShape(d.stroke.points);
+		if (!shape) return;
+		d.stroke.points = shape.points;
+		d.snapped = true;
+		// A short buzz on phones and tablets that support it.
+		(navigator as Navigator & { vibrate?: (ms: number) => boolean }).vibrate?.(12);
+		this.schedulePresent();
 	}
 
 	// ----- Lasso -----

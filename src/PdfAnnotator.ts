@@ -414,6 +414,10 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		return this.uiEl;
 	}
 
+	snapShapes(): boolean {
+		return this.host.settings.shapeSnap;
+	}
+
 	// ----- Tools -----
 
 	private onToolChange(tool: Tool): void {

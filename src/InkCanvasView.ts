@@ -126,6 +126,10 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		return this.rootEl;
 	}
 
+	snapShapes(): boolean {
+		return this.host.settings.shapeSnap;
+	}
+
 	// ----- DOM -----
 
 	private buildDom(): void {

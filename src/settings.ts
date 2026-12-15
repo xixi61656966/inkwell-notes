@@ -32,6 +32,8 @@ export interface InkwellSettings {
 	markStyle: MarkStyle;
 	/** Show Inkwell's toolbar and ink in Obsidian's PDF reader. */
 	showPdfTools: boolean;
+	/** Pausing at the end of a stroke turns it into a clean line or shape. */
+	shapeSnap: boolean;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -49,6 +51,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	markColor: DEFAULT_MARK_COLOR,
 	markStyle: DEFAULT_MARK_STYLE,
 	showPdfTools: true,
+	shapeSnap: true,
 };
 
 function isToolColor(value: unknown): value is string {
@@ -76,6 +79,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	else s.markColor = s.markColor.toLowerCase();
 	if (!(MARK_STYLES as readonly string[]).includes(s.markStyle)) s.markStyle = DEFAULT_SETTINGS.markStyle;
 	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
+	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
 	return s;
 }
 
@@ -148,6 +152,16 @@ export class InkwellSettingTab extends PluginSettingTab {
 						s.inputMode = value === "all" ? "all" : "pen-only";
 						await this.host.saveSettings();
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setShapeSnap"))
+			.setDesc(t("setShapeSnapDesc"))
+			.addToggle((toggle) =>
+				toggle.setValue(s.shapeSnap).onChange(async (value) => {
+					s.shapeSnap = value;
+					await this.host.saveSettings();
+				}),
 			);
 
 		this.displayPalette(containerEl);

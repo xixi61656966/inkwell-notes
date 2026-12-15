@@ -38,6 +38,9 @@ const en = {
 	copyFailed: "Could not copy: {reason}",
 	markStyle: "Mark style",
 	readTool: "Read (select text, follow links)",
+	setShapeSnap: "Snap to shapes",
+	setShapeSnapDesc:
+		"Pause the pen at the end of a stroke to turn it into a straight line, triangle, rectangle, circle or ellipse.",
 	lasso: "Lasso (select, move, resize)",
 	lassoDuplicate: "Duplicate",
 	lassoCopy: "Copy",
@@ -150,6 +153,8 @@ const zh: Record<StringKey, string> = {
 	copyFailed: "复制失败：{reason}",
 	markStyle: "标记样式",
 	readTool: "阅读（选文字、点链接）",
+	setShapeSnap: "图形识别",
+	setShapeSnapDesc: "画完一笔后笔尖停住不动，会自动变成直线、三角形、矩形、圆或椭圆。",
 	lasso: "套索（选择、移动、缩放）",
 	lassoDuplicate: "复制一份",
 	lassoCopy: "复制",
