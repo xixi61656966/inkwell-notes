@@ -25,6 +25,7 @@ import {
 } from "./codeblock";
 import { resolveLanguage, setLanguage, t } from "./i18n";
 import { InkCanvasView } from "./InkCanvasView";
+import { attachmentPath } from "./exportFiles";
 import { createDoc, InkDoc } from "./model";
 import { PdfAnnotator } from "./PdfAnnotator";
 import { parsePdfDoc, pdfInkPath, PdfInkDoc, serializePdfDoc } from "./pdfModel";
@@ -96,12 +97,12 @@ export default class InkwellPlugin extends Plugin {
 
 		// Right-click / long-press menu in the editor.
 		this.registerEvent(
-			this.app.workspace.on("editor-menu", (menu, editor) => {
+			this.app.workspace.on("editor-menu", (menu, editor, info) => {
 				menu.addItem((item) =>
 					item
 						.setTitle(t("insertCanvas"))
 						.setIcon(ICON)
-						.onClick(() => this.insertAtCursor(editor)),
+						.onClick(() => this.insertAtCursor(editor, info.file?.path ?? "")),
 				);
 			}),
 		);
@@ -110,7 +111,7 @@ export default class InkwellPlugin extends Plugin {
 		this.addCommand({
 			id: "insert-canvas",
 			name: t("insertCanvas"),
-			editorCallback: (editor) => this.insertAtCursor(editor),
+			editorCallback: (editor, ctx) => this.insertAtCursor(editor, ctx.file?.path ?? ""),
 		});
 		this.addCommand({
 			id: "new-handwriting-note",
@@ -308,11 +309,18 @@ export default class InkwellPlugin extends Plugin {
 		}
 	}
 
-	/** Creates a new canvas file and returns its vault path, or null after telling the user why not. */
-	private async createCanvasFile(): Promise<string | null> {
+	/**
+	 * Creates a new canvas file for the note at `sourcePath` and returns its vault
+	 * path, or null after telling the user why not. It goes to Inkwell's folder, or
+	 * where Obsidian puts the note's attachments, depending on the settings.
+	 */
+	private async createCanvasFile(sourcePath: string): Promise<string | null> {
 		try {
 			const name = newCanvasFileName(new Date());
-			const path = normalizePath(joinVaultPath(this.settings.folder, name));
+			const path =
+				this.settings.canvasLocation === "attachments"
+					? normalizePath(await attachmentPath(this.app, name.replace(/\.json$/, ""), "json", sourcePath))
+					: normalizePath(joinVaultPath(this.settings.folder, name));
 			const doc = createDoc(this.settings.defaultHeight);
 			const paper = this.settings.defaultPaper;
 			if (paper.kind !== "blank" || paper.color !== "transparent") doc.paper = { ...paper, changedAt: Date.now() };
@@ -324,8 +332,8 @@ export default class InkwellPlugin extends Plugin {
 		}
 	}
 
-	private async insertAtCursor(editor: Editor): Promise<void> {
-		const path = await this.createCanvasFile();
+	private async insertAtCursor(editor: Editor, sourcePath: string): Promise<void> {
+		const path = await this.createCanvasFile(sourcePath);
 		if (!path) return;
 		const prefix = editor.getCursor().ch > 0 ? "\n" : "";
 		editor.replaceSelection(prefix + blockText(path));
@@ -336,10 +344,10 @@ export default class InkwellPlugin extends Plugin {
 		const file = view.file;
 		if (!file) return;
 		if (view.getMode() === "source") {
-			await this.insertAtCursor(view.editor);
+			await this.insertAtCursor(view.editor, file.path);
 			return;
 		}
-		const path = await this.createCanvasFile();
+		const path = await this.createCanvasFile(file.path);
 		if (!path) return;
 		await this.app.vault.process(file, (data) => appendBlock(data, blockText(path)));
 		new Notice(t("canvasAddedAtEnd"));
@@ -352,9 +360,11 @@ export default class InkwellPlugin extends Plugin {
 			const notePath = uniqueNotePath(folder.path, newNoteBaseName(new Date(), t("noteNamePrefix")), (p) =>
 				this.app.vault.getAbstractFileByPath(p) !== null,
 			);
-			const canvasPath = await this.createCanvasFile();
+			// The note exists first, so attachments can be placed relative to it.
+			const note = await this.app.vault.create(notePath, "");
+			const canvasPath = await this.createCanvasFile(note.path);
 			if (!canvasPath) return;
-			const note = await this.app.vault.create(notePath, blockText(canvasPath));
+			await this.app.vault.process(note, () => blockText(canvasPath));
 			await this.app.workspace.getLeaf("tab").openFile(note);
 		} catch (e) {
 			new Notice(t("createNoteFailed", { reason: (e as Error).message }));

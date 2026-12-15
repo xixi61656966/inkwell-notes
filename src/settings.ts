@@ -11,8 +11,10 @@ import { isPenType, PenType } from "./geometry";
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
 	language: LanguageSetting;
-	/** Vault folder where new canvas JSON files are created. */
+	/** Inkwell's folder: new canvases (in "folder" mode) and PDF ink (always, under PDF/). */
 	folder: string;
+	/** Where new canvas files go: Inkwell's folder, or Obsidian's attachment location for the note. */
+	canvasLocation: "folder" | "attachments";
 	inputMode: InputMode;
 	/** Height of new canvases in logical units (canvas width is always 1000). */
 	defaultHeight: number;
@@ -51,6 +53,7 @@ export interface InkwellSettings {
 export const DEFAULT_SETTINGS: InkwellSettings = {
 	language: "auto",
 	folder: "Inkwell",
+	canvasLocation: "folder",
 	inputMode: "pen-only",
 	defaultHeight: 1000,
 	penWidth: 3,
@@ -79,6 +82,9 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	const s = { ...DEFAULT_SETTINGS, ...(typeof raw === "object" && raw !== null ? raw : {}) } as InkwellSettings;
 	if (s.language !== "auto" && s.language !== "en" && s.language !== "zh") s.language = DEFAULT_SETTINGS.language;
 	if (typeof s.folder !== "string") s.folder = DEFAULT_SETTINGS.folder;
+	if (s.canvasLocation !== "folder" && s.canvasLocation !== "attachments") {
+		s.canvasLocation = DEFAULT_SETTINGS.canvasLocation;
+	}
 	if (s.inputMode !== "pen-only" && s.inputMode !== "all") s.inputMode = DEFAULT_SETTINGS.inputMode;
 	if (typeof s.defaultHeight !== "number" || !Number.isFinite(s.defaultHeight)) {
 		s.defaultHeight = DEFAULT_SETTINGS.defaultHeight;
@@ -136,6 +142,20 @@ export class InkwellSettingTab extends PluginSettingTab {
 						s.language = value === "en" || value === "zh" ? value : "auto";
 						await this.host.saveSettings();
 						this.display(); // Redraw this page in the new language.
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setCanvasLocation"))
+			.setDesc(t("setCanvasLocationDesc"))
+			.addDropdown((dd) =>
+				dd
+					.addOption("folder", t("canvasLocationFolder"))
+					.addOption("attachments", t("canvasLocationAttachments"))
+					.setValue(s.canvasLocation)
+					.onChange(async (value) => {
+						s.canvasLocation = value === "attachments" ? "attachments" : "folder";
+						await this.host.saveSettings();
 					}),
 			);
 

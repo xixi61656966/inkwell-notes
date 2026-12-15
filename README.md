@@ -72,6 +72,8 @@ Inkwell relies on the page structure of Obsidian's PDF reader, which has no publ
 
 You can embed the same canvas in more than one note. Every copy stays in sync.
 
+By default new canvas files go to the `Inkwell` folder. In settings, **Where new canvases are saved → Same as attachments** puts them where Obsidian puts the note's attachments instead (for example an `attachments` folder next to the note). PDF ink always stays in `Inkwell/PDF/`.
+
 ## Installation
 
 Inkwell is not in the Obsidian community plugin directory yet.
