@@ -29,7 +29,8 @@ import {
 	transformStroke,
 } from "../lasso";
 import { InputRouter, PointerAction } from "../input";
-import { DEFAULT_MARK_COLOR, MARK_FILL_OPACITY } from "../marks";
+import { DEFAULT_MARK_COLOR, markFillOpacity } from "../marks";
+import { highlighterAlpha } from "../tools";
 import { compareStrokes, MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
 import {
 	createImageObject,
@@ -200,6 +201,8 @@ export class InkLayer extends Component {
 	private paper: Paper | null = null;
 	/** Text box being typed on this layer. */
 	private editor: TextEditor | null = null;
+	/** Whether this layer is multiplied with what is under it (PDF pages): fills can be strong. */
+	private multiply = false;
 	/** The layer (in any view) whose text editor is open; only one at a time. */
 	private static editing: InkLayer | null = null;
 
@@ -467,6 +470,9 @@ export class InkLayer extends Component {
 		ctx.clearRect(0, 0, this.base.width, this.base.height);
 		this.applyTransform(ctx);
 		this.autoColor = this.readThemeColor();
+		// Inside the PDF reader the layer is multiplied with the page (see styles.css).
+		const holder = this.canvas.parentElement;
+		this.multiply = holder ? getComputedStyle(holder).mixBlendMode === "multiply" : false;
 		if (this.paper) this.drawPaper(ctx, this.paper);
 		const live = new Set<string>();
 		const editing = this.editor?.target?.id;
@@ -527,7 +533,7 @@ export class InkLayer extends Component {
 		if (this.preview) {
 			this.applyTransform(ctx);
 			const p = this.preview;
-			drawMark(ctx, p.rects, p.color === AUTO_COLOR ? this.autoColor : p.color, p.style, false);
+			drawMark(ctx, p.rects, p.color === AUTO_COLOR ? this.autoColor : p.color, p.style, false, this.multiply);
 		}
 		if (this.emphasis) {
 			const s = this.ink.strokes.find((m) => m.id === this.emphasis);
@@ -655,7 +661,7 @@ export class InkLayer extends Component {
 		}
 		if (s.rects) {
 			const color = s.color === AUTO_COLOR ? this.autoColor : s.color;
-			drawMark(ctx, s.rects, color, s.style ?? "highlight", Boolean(s.note || s.sideNote));
+			drawMark(ctx, s.rects, color, s.style ?? "highlight", Boolean(s.note || s.sideNote), this.multiply);
 			return;
 		}
 		// Keyed by id and version: a stroke moved or resized with the lasso keeps its id.
@@ -672,7 +678,7 @@ export class InkLayer extends Component {
 			ctx.fillStyle = this.grainPattern(ctx, color) ?? color;
 		} else {
 			ctx.fillStyle = color;
-			ctx.globalAlpha = s.opacity ?? 1;
+			ctx.globalAlpha = s.opacity === undefined ? 1 : highlighterAlpha(s.opacity, this.multiply);
 		}
 		ctx.fill(path);
 		ctx.globalAlpha = 1;
@@ -1443,11 +1449,12 @@ function drawMark(
 	color: string,
 	style: MarkStyle,
 	annotated: boolean,
+	multiply: boolean,
 ): void {
 	ctx.save();
 	ctx.fillStyle = color;
 	ctx.strokeStyle = color;
-	const fill = MARK_FILL_OPACITY[style];
+	const fill = markFillOpacity(style, multiply);
 	if (style === "highlight" || style === "comment") {
 		ctx.globalAlpha = fill;
 		ctx.fill(rectsPath(rects));

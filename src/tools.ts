@@ -14,6 +14,15 @@ export const WIDTH_PRESETS: Record<DrawTool, readonly number[]> = {
 };
 
 export const HIGHLIGHTER_OPACITY = 0.35;
+
+/**
+ * How strongly a highlighter stroke (stored opacity `opacity`) is drawn.
+ * Multiplied with a PDF page it can be strong, since printed text stays black;
+ * on a canvas it is drawn under the ink, a little stronger than stored.
+ */
+export function highlighterAlpha(opacity: number, multiply: boolean): number {
+	return Math.min(1, opacity * (multiply ? 2.3 : 1.45));
+}
 export const DEFAULT_HIGHLIGHTER_COLOR = "#ffb300";
 
 /** Index of the preset closest to `width`. */

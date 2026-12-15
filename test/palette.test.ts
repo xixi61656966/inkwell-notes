@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_MARK_COLOR, MARK_COLORS } from "../src/marks";
+import { DEFAULT_MARK_COLOR, MARK_COLORS, markFillOpacity } from "../src/marks";
 import {
 	DEFAULT_PALETTE,
 	isHexColor,
@@ -9,7 +9,7 @@ import {
 	nextColorToAdd,
 	sanitizePalette,
 } from "../src/palette";
-import { DEFAULT_HIGHLIGHTER_COLOR } from "../src/tools";
+import { DEFAULT_HIGHLIGHTER_COLOR, highlighterAlpha } from "../src/tools";
 
 describe("palette", () => {
 	it("accepts only #rrggbb colors", () => {
@@ -62,6 +62,16 @@ describe("palette", () => {
 		expect(migrateColor("#ffd43b")).toBe(DEFAULT_HIGHLIGHTER_COLOR);
 		expect(migrateColor("#ecc25a")).toBe(DEFAULT_HIGHLIGHTER_COLOR);
 		expect(migrateColor("#ffb300")).toBe("#ffb300");
+	});
+
+	it("highlights use the full color over a PDF page and stay light elsewhere", () => {
+		expect(markFillOpacity("highlight", true)).toBe(1);
+		expect(markFillOpacity("comment", true)).toBe(0.22);
+		expect(markFillOpacity("underline", true)).toBe(1);
+		expect(markFillOpacity("highlight", false)).toBeLessThan(0.5);
+		expect(highlighterAlpha(0.35, true)).toBeGreaterThan(0.75);
+		expect(highlighterAlpha(0.35, false)).toBeCloseTo(0.5075);
+		expect(highlighterAlpha(0.9, true)).toBe(1);
 	});
 
 	it("pen colors stay visible on white and on a dark theme", () => {

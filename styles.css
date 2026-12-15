@@ -1181,6 +1181,15 @@
 	z-index: 1;
 	pointer-events: none;
 	line-height: 0;
+	/* Like a real marker: colors darken the paper, printed text stays crisp.
+	   Set on this box, not the canvas inside it: the box is its own layer
+	   (z-index), so only it can blend with the PDF page underneath. */
+	mix-blend-mode: multiply;
+}
+
+/* Multiply would hide marks on dark themed pages; blend normally there. */
+.theme-dark .pdf-container.mod-themed .inkwell-native-host {
+	mix-blend-mode: normal;
 }
 
 /* On white paper (light theme, or a dark theme showing original page colors)
@@ -1196,13 +1205,6 @@
 	display: block;
 	pointer-events: none;
 	touch-action: none;
-	/* Like a real marker: colors darken the paper, printed text stays crisp. */
-	mix-blend-mode: multiply;
-}
-
-/* Multiply would hide marks on dark themed pages; blend normally there. */
-.theme-dark .pdf-container.mod-themed .inkwell-native-host .inkwell-pdf-ink {
-	mix-blend-mode: normal;
 }
 
 /* Drawing tools: our canvas takes the input instead of the reader's text and link layers. */

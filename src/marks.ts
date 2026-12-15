@@ -8,7 +8,20 @@ export const MARK_COLORS: readonly string[] = ["#ffb300", "#1a5cff", "#ff2e7e", 
 export const DEFAULT_MARK_COLOR = MARK_COLORS[0];
 export const DEFAULT_MARK_STYLE: MarkStyle = "highlight";
 
-/** See-through fill used by the highlight and comment styles. */
+/**
+ * Fill strength of a mark. Over a PDF page the ink is multiplied with the
+ * page: paper takes the full color and printed text stays black, like a real
+ * highlighter, so highlights use the pure color. Where nothing is multiplied
+ * (dark themed pages) the lighter MARK_FILL_OPACITY keeps text readable.
+ */
+export function markFillOpacity(style: MarkStyle, multiply: boolean): number {
+	if (!multiply) return MARK_FILL_OPACITY[style];
+	if (style === "highlight") return 1;
+	if (style === "comment") return 0.22;
+	return MARK_FILL_OPACITY[style];
+}
+
+/** See-through fill used by the highlight and comment styles where nothing is multiplied. */
 export const MARK_FILL_OPACITY: Record<MarkStyle, number> = {
 	highlight: 0.35,
 	comment: 0.18,

@@ -18,7 +18,8 @@ import {
 	ToPdf,
 } from "./exportGeometry";
 import { selectionBounds } from "./lasso";
-import { MARK_FILL_OPACITY } from "./marks";
+import { markFillOpacity } from "./marks";
+import { highlighterAlpha } from "./tools";
 import type { InkDoc, PageInk, Stroke } from "./model";
 import { Paper, paperGuides, paperIsDark } from "./paper";
 import { writableArea } from "./pdfLayout";
@@ -36,6 +37,11 @@ export interface DrawOptions {
 	autoColor?: string;
 	/** Text boxes and images, already embedded as pictures, by stroke id. */
 	objects?: Map<string, PDFImage>;
+	/**
+	 * Fill strength as over a PDF page (default): highlights in their full
+	 * color, multiplied, like on screen. False for canvases, which show them lighter.
+	 */
+	multiply?: boolean;
 }
 
 /** Turns a text box or image into PNG bytes (done by the UI, which can draw text and load images). */
@@ -96,7 +102,12 @@ export function drawInkOnPage(page: PDFPage, ink: PageInk, toPdf: ToPdf, opts: D
 			y: 0,
 			color: colorOf(s.color, opts),
 			// Pencil is slightly see-through on screen too (its grain is not exported).
-			opacity: (s.opacity ?? 1) * (s.pen === "pencil" ? 0.85 : 1),
+			opacity:
+				s.opacity !== undefined
+					? highlighterAlpha(s.opacity, opts.multiply ?? true)
+					: s.pen === "pencil"
+						? 0.85
+						: 1,
 			borderWidth: 0,
 			blendMode: s.opacity !== undefined ? BlendMode.Multiply : BlendMode.Normal,
 		});
@@ -122,7 +133,7 @@ function drawMark(page: PDFPage, s: Stroke, toPdf: ToPdf, opts: DrawOptions): vo
 					x: 0,
 					y: 0,
 					color,
-					opacity: MARK_FILL_OPACITY[style],
+					opacity: markFillOpacity(style, opts.multiply ?? true),
 					borderWidth: 0,
 					blendMode: BlendMode.Multiply,
 				});
@@ -241,7 +252,7 @@ export async function canvasToPdf(doc: InkDoc, rasterize?: Rasterize): Promise<U
 	const paper = doc.paper;
 	const dark = paper ? paperIsDark(paper) === true : false;
 	if (paper) drawPaper(page, paper, doc.width, doc.height, s);
-	drawInkOnPage(page, doc, toPdf, { autoColor: dark ? "#ececec" : "#1e1e1e", objects });
+	drawInkOnPage(page, doc, toPdf, { autoColor: dark ? "#ececec" : "#1e1e1e", objects, multiply: false });
 	return out.save();
 }
 
