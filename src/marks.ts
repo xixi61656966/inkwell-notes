@@ -106,6 +106,23 @@ export function markSpan(s: Stroke): { top: number; bottom: number } | null {
 	return { top, bottom };
 }
 
+/**
+ * Lanes for tabs at the page side: tabs whose vertical spans overlap (marks on
+ * the same lines) go side by side. Returns a lane index (0 = at the page) per span.
+ */
+export function tabLanes(spans: readonly { top: number; bottom: number }[], gap = 2): number[] {
+	const order = spans.map((_, i) => i).sort((a, b) => spans[a].top - spans[b].top);
+	const laneEnds: number[] = [];
+	const lanes: number[] = new Array(spans.length).fill(0);
+	for (const i of order) {
+		let lane = laneEnds.findIndex((end) => end + gap <= spans[i].top);
+		if (lane < 0) lane = laneEnds.length;
+		laneEnds[lane] = spans[i].bottom;
+		lanes[i] = lane;
+	}
+	return lanes;
+}
+
 /** Narrowest side card (CSS px) worth showing, and the widest. */
 export const SIDE_CARD_MIN_WIDTH = 110;
 export const SIDE_CARD_MAX_WIDTH = 280;

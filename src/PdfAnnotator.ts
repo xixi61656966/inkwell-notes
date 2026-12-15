@@ -11,6 +11,7 @@ import {
 	markSpan,
 	SIDE_CARD_MAX_WIDTH,
 	SIDE_CARD_MIN_WIDTH,
+	tabLanes,
 } from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
 import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
@@ -1194,15 +1195,17 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	}
 
 	/**
-	 * Marks with notes whose card cannot be shown beside the page (no room, or
-	 * the note is too long) get a small tab in their color, stuck to the page's
-	 * side next to the mark. Hover or click it like the mark itself.
+	 * Marks whose card cannot be shown beside the page get a small tab in their
+	 * color, stuck to the page's side next to the mark: every mark when the
+	 * margin is too narrow for cards, and marks whose notes are too long for a
+	 * card otherwise. Clicking a tab opens the mark's editor.
 	 */
 	private updateNoteTabs(e: PageEntry): void {
 		const sc = this.scroller();
 		const paper = e.paper;
 		const size = this.sizes.get(e.n);
-		const marks = e.layer && paper && size && !this.hidden ? pageInk(this.doc, e.key).strokes.filter(hasNote) : [];
+		const marks =
+			e.layer && paper && size && !this.hidden ? pageInk(this.doc, e.key).strokes.filter((s) => s.rects) : [];
 		if (!marks.length || !sc || !paper || !size) {
 			e.tabs?.remove();
 			e.tabs = null;
@@ -1211,7 +1214,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const { roomLeft, roomRight } = this.sideRoom(e, sc);
 		const side = roomRight >= SIDE_CARD_MIN_WIDTH ? "right" : roomLeft >= SIDE_CARD_MIN_WIDTH ? "left" : null;
 		const width = Math.min(SIDE_CARD_MAX_WIDTH, side === "right" ? roomRight : roomLeft);
-		const tabbed = marks.filter((m) => !side || this.cardTooTall(m, width, sc));
+		const tabbed = side ? marks.filter((m) => hasNote(m) && this.cardTooTall(m, width, sc)) : marks;
 		if (!tabbed.length) {
 			e.tabs?.remove();
 			e.tabs = null;
@@ -1232,15 +1235,24 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		const x = onRight
 			? paper.offsetLeft + paper.clientWidth - (outside ? 0 : TAB_WIDTH)
 			: paper.offsetLeft - (outside ? TAB_WIDTH : 0);
-		for (const m of tabbed) {
+		// Pixel spans next to each mark; marks on the same lines get tabs side by side.
+		const placed = tabbed.flatMap((m) => {
 			const span = markSpan(m);
-			if (!span) continue;
+			if (!span) return [];
 			const h = Math.max(14, (span.bottom - span.top) * k);
-			const tab = tabs.createDiv({ cls: "inkwell-note-tab", attr: { "aria-label": excerpt(m.note || m.sideNote || "", 80) } });
+			const top = paper.offsetTop + ((span.top + span.bottom) / 2) * k - h / 2;
+			return [{ m, top, bottom: top + h }];
+		});
+		const lanes = tabLanes(placed);
+		// Further tabs step away from the page outside it, and into it when inside.
+		const step = (TAB_WIDTH + 3) * (onRight === outside ? 1 : -1);
+		placed.forEach(({ m, top, bottom }, i) => {
+			const label = m.note || m.sideNote || m.text || "";
+			const tab = tabs.createDiv({ cls: "inkwell-note-tab", attr: { "aria-label": excerpt(label, 80) } });
 			tab.style.setProperty("--inkwell-swatch", m.color === "auto" ? "var(--text-normal)" : m.color);
-			tab.style.left = `${x}px`;
-			tab.style.top = `${paper.offsetTop + ((span.top + span.bottom) / 2) * k - h / 2}px`;
-			tab.style.height = `${h}px`;
+			tab.style.left = `${x + lanes[i] * step}px`;
+			tab.style.top = `${top}px`;
+			tab.style.height = `${bottom - top}px`;
 			tab.addEventListener("click", (ev) => {
 				ev.preventDefault();
 				ev.stopPropagation();
@@ -1252,7 +1264,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			tab.addEventListener("pointerleave", () => {
 				if (!this.editor) e.layer?.setEmphasis(null);
 			});
-		}
+		});
 	}
 
 	private hideSideCard(): void {

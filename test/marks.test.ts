@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { estimateCardHeight, excerpt, filterMarks, hasNote, listMarks, markSpan, markStyleOf } from "../src/marks";
+import { estimateCardHeight, excerpt, filterMarks, hasNote, listMarks, markSpan, markStyleOf, tabLanes } from "../src/marks";
 import { MarkStyle, Stroke } from "../src/model";
 import { createPdfDoc, withPageInk } from "../src/pdfModel";
 
@@ -79,5 +79,17 @@ describe("side cards", () => {
 		expect(estimateCardHeight(long, 240)).toBeGreaterThan(estimateCardHeight(short, 240) + 200);
 		expect(estimateCardHeight(long, 120)).toBeGreaterThan(estimateCardHeight(long, 240));
 		expect(estimateCardHeight(mark("c", 0), 200)).toBeLessThan(60);
+	});
+});
+describe("tab lanes", () => {
+	it("puts tabs on the same lines side by side and reuses free lanes", () => {
+		const spans = [
+			{ top: 0, bottom: 20 },
+			{ top: 5, bottom: 18 },
+			{ top: 30, bottom: 50 },
+			{ top: 10, bottom: 40 },
+		];
+		expect(tabLanes(spans)).toEqual([0, 1, 0, 2]);
+		expect(tabLanes([])).toEqual([]);
 	});
 });
