@@ -1,5 +1,15 @@
 import { Component, setIcon } from "obsidian";
-import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
+import {
+	InkPoint,
+	normalizePressure,
+	rectsHit,
+	SIM_START_PRESSURE,
+	smoothInput,
+	speedPressure,
+	strokeOutline,
+	strokesHitAlong,
+	taperEnd,
+} from "../geometry";
 import type { Op } from "../history";
 import { recognizeShape } from "../shapes";
 import { MultiTapDetector } from "../gestures";
@@ -123,6 +133,10 @@ export class InkLayer extends Component {
 		/** Where the pen started resting (CSS px), for hold-to-snap. */
 		holdX: number;
 		holdY: number;
+		/** Mouse or finger: pressure is simulated from speed (and the end tapered). */
+		simulated: boolean;
+		simP: number;
+		lastTime: number;
 	} | null = null;
 	private holdTimer: number | null = null;
 	private erased: Stroke[] = [];
@@ -134,6 +148,8 @@ export class InkLayer extends Component {
 	private preview: { rects: number[]; color: string; style: MarkStyle } | null = null;
 	/** A mark drawn with an outline (hovered, or open in the editor). */
 	private emphasis: string | null = null;
+	/** Eraser ring position (logical units) while hovering or erasing with the eraser. */
+	private ring: { x: number; y: number } | null = null;
 	/** Background paper (canvases only). */
 	private paper: Paper | null = null;
 
@@ -177,11 +193,13 @@ export class InkLayer extends Component {
 		this.registerDomEvent(c, "pointercancel", (e) => this.onPointerEnd(e));
 		this.registerDomEvent(c, "pointerleave", (e) => {
 			if (e.pointerType === "mouse") this.host.onHover?.(this, null, null);
+			this.updateRing(null);
 		});
-		// Leaving the lasso tool drops the selection.
+		// Leaving the lasso tool drops the selection; leaving the eraser hides its ring.
 		this.register(
 			this.host.toolbar.onToolChange((tool) => {
 				if (tool !== "lasso") this.clearSelection();
+				if (tool !== "eraser") this.updateRing(null);
 			}),
 		);
 		this.registerDomEvent(c.ownerDocument, "keydown", (e) => {
@@ -422,6 +440,20 @@ export class InkLayer extends Component {
 		if (this.drawing) {
 			this.applyTransform(ctx);
 			this.fillStroke(ctx, this.drawing.stroke, false);
+		}
+		if (this.ring) {
+			this.applyTransform(ctx);
+			const k = this.scale || 1;
+			const r = this.host.eraserRadius() * this.widthScale;
+			ctx.save();
+			ctx.beginPath();
+			ctx.arc(this.ring.x, this.ring.y, r, 0, Math.PI * 2);
+			ctx.fillStyle = "rgba(255, 255, 255, 0.35)";
+			ctx.fill();
+			ctx.lineWidth = 1.5 / k;
+			ctx.strokeStyle = "rgba(90, 90, 100, 0.85)";
+			ctx.stroke();
+			ctx.restore();
 		}
 		if (this.preview) {
 			this.applyTransform(ctx);
@@ -669,7 +701,8 @@ export class InkLayer extends Component {
 			const kind = toolbar.drawTool;
 			const style = toolbar.strokeStyle(kind);
 			const highlighter = kind === "highlighter";
-			const p = highlighter ? 0.5 : normalizePressure(e.pointerType, e.pressure);
+			const simulated = !highlighter && e.pointerType !== "pen";
+			const p = highlighter ? 0.5 : simulated ? SIM_START_PRESSURE : normalizePressure(e.pointerType, e.pressure);
 			const first: InkPoint = { x, y, p };
 			const stroke: Stroke = {
 				id: newStrokeId(),
@@ -689,6 +722,9 @@ export class InkLayer extends Component {
 				snapped: false,
 				holdX: e.clientX,
 				holdY: e.clientY,
+				simulated,
+				simP: p,
+				lastTime: e.timeStamp,
 			};
 			this.armHold();
 			this.schedulePresent();
@@ -708,8 +744,19 @@ export class InkLayer extends Component {
 		return false;
 	}
 
+	/** Shows the eraser's size as a ring under a mouse or hovering stylus. */
+	private updateRing(e: PointerEvent | null): void {
+		const show = e !== null && e.pointerType !== "touch" && this.host.toolbar.tool === "eraser";
+		const next = show && e ? this.toLogical(e) : null;
+		if (!next && !this.ring) return;
+		this.ring = next;
+		this.canvas.toggleClass("is-eraser-cursor", next !== null);
+		this.schedulePresent();
+	}
+
 	private onPointerMove(e: PointerEvent): void {
 		if (e.pointerType === "touch") this.taps.move(e.pointerId, e.clientX, e.clientY);
+		this.updateRing(e);
 		const a = this.active.get(e.pointerId);
 		if (!a) {
 			if (e.pointerType === "mouse" && e.buttons === 0 && this.host.onHover) {
@@ -752,11 +799,15 @@ export class InkLayer extends Component {
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
 			for (const ev of events.length ? events : [e]) {
 				const { x, y } = this.toLogical(ev);
-				const raw: InkPoint = {
-					x,
-					y,
-					p: d.constantPressure ? 0.5 : normalizePressure(e.pointerType, ev.pressure),
-				};
+				let p: number;
+				if (d.constantPressure) p = 0.5;
+				else if (d.simulated) {
+					const dist = Math.hypot(x - d.lastRaw.x, y - d.lastRaw.y) / this.widthScale;
+					d.simP = speedPressure(d.simP, dist, ev.timeStamp - d.lastTime);
+					d.lastTime = ev.timeStamp;
+					p = d.simP;
+				} else p = normalizePressure(e.pointerType, ev.pressure);
+				const raw: InkPoint = { x, y, p };
 				d.lastRaw = raw;
 				const pt = smoothInput(d.last, raw);
 				if (Math.hypot(pt.x - d.last.x, pt.y - d.last.y) < 0.25 * this.widthScale) continue;
@@ -806,7 +857,9 @@ export class InkLayer extends Component {
 			if (!d.snapped && Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5 * this.widthScale) {
 				d.stroke.points.push(d.lastRaw.x, d.lastRaw.y, d.last.p);
 			}
-			const stroke = { ...d.stroke, points: roundPoints(d.stroke.points) };
+			// Without real pressure, let the stroke end thin, like a lifted pen (not for snapped shapes).
+			const pts = d.simulated && !d.snapped ? taperEnd(d.stroke.points, 16 * this.widthScale) : d.stroke.points;
+			const stroke = { ...d.stroke, points: roundPoints(pts) };
 			this.drawing = null;
 			this.host.onStroke(this, stroke);
 		} else if (a.action === "erase") {

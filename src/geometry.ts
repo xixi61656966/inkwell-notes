@@ -50,6 +50,40 @@ export function normalizePressure(pointerType: string, pressure: number): number
 	return Math.min(1, pressure);
 }
 
+/** Simulated pressure a mouse or finger stroke starts with: a thin entry. */
+export const SIM_START_PRESSURE = 0.22;
+
+/**
+ * Pressure for pointers that report none (mouse, finger), from writing speed:
+ * slow movement lays down more ink, fast movement less — like a real pen.
+ * `dist` is in canvas units, `dtMs` the time since the previous point.
+ */
+export function speedPressure(prev: number, dist: number, dtMs: number): number {
+	const speed = dist / Math.max(1, dtMs); // canvas units per ms
+	const target = Math.min(0.78, Math.max(0.28, 0.78 - 0.22 * speed));
+	// Ease towards the target so the width changes smoothly.
+	return prev + (target - prev) * 0.25;
+}
+
+/**
+ * Thins the last part of a stroke (its last `length` canvas units) to a point,
+ * so strokes without real pressure end like a lifted pen instead of bluntly.
+ */
+export function taperEnd(points: readonly number[], length: number): number[] {
+	const out = points.slice();
+	const n = out.length / 3;
+	if (n < 3 || length <= 0) return out;
+	let along = 0;
+	for (let i = n - 1; i >= 0; i--) {
+		if (i < n - 1) along += Math.hypot(out[3 * i] - out[3 * (i + 1)], out[3 * i + 1] - out[3 * (i + 1) + 1]);
+		if (along >= length) break;
+		const t = along / length; // 0 at the very end, 1 where the taper starts
+		const ease = t * t * (3 - 2 * t);
+		out[3 * i + 2] = out[3 * i + 2] * (0.15 + 0.85 * ease);
+	}
+	return out;
+}
+
 export function distanceToSegment(
 	px: number,
 	py: number,

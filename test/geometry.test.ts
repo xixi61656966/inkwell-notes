@@ -6,6 +6,8 @@ import {
 	isPenType,
 	normalizePressure,
 	penWidth,
+	speedPressure,
+	taperEnd,
 	smoothInput,
 	strokeHit,
 	strokeOutline,
@@ -105,6 +107,33 @@ describe("pressure", () => {
 		expect(normalizePressure("pen", 0.8)).toBe(0.8);
 		expect(normalizePressure("pen", 0)).toBeGreaterThan(0);
 		expect(normalizePressure("pen", Number.NaN)).toBeGreaterThan(0);
+	});
+});
+
+describe("pressure for mouse and finger", () => {
+	it("is heavier when slow and lighter when fast, changing gradually", () => {
+		let slow = 0.5;
+		let fast = 0.5;
+		for (let i = 0; i < 30; i++) {
+			slow = speedPressure(slow, 1, 16); // ~0.06 units/ms
+			fast = speedPressure(fast, 40, 16); // ~2.5 units/ms
+		}
+		expect(slow).toBeGreaterThan(0.7);
+		expect(fast).toBeLessThan(0.35);
+		// One step never jumps all the way.
+		expect(speedPressure(0.3, 1, 16)).toBeLessThan(0.5);
+	});
+
+	it("tapers only the end of a stroke", () => {
+		const pts: number[] = [];
+		for (let x = 0; x <= 100; x += 5) pts.push(x, 0, 0.6);
+		const out = taperEnd(pts, 20);
+		expect(out[2]).toBe(0.6); // start untouched
+		expect(out[out.length - 1]).toBeCloseTo(0.6 * 0.15); // the very end is thin
+		const p = (x: number) => out[(x / 5) * 3 + 2];
+		expect(p(90)).toBeLessThan(p(80) + 1e-9);
+		expect(p(70)).toBe(0.6); // before the taper
+		expect(taperEnd([0, 0, 0.5], 10)).toEqual([0, 0, 0.5]);
 	});
 });
 

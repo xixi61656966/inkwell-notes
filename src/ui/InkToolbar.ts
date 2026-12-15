@@ -123,6 +123,9 @@ export class InkToolbar extends Component {
 		this.buttons.highlighter = this.makeButton(bar, "highlighter", t("highlighter"), () =>
 			this.setTool("highlighter"),
 		);
+		// Each writing tool shows its current color under its icon.
+		this.buttons.pen.createSpan({ cls: "inkwell-tool-swatch" });
+		this.buttons.highlighter.createSpan({ cls: "inkwell-tool-swatch" });
 		if (this.actions.textTool) {
 			this.buttons.text = this.makeButton(bar, "text-select", t("textHighlight"), () => this.setTool("text"));
 		}
@@ -299,6 +302,11 @@ export class InkToolbar extends Component {
 		const tool = this.drawTool;
 		const { width } = this.strokeStyle(tool);
 		const color = this.currentColor();
+		for (const writer of ["pen", "highlighter"] as const) {
+			const c = this.strokeStyle(writer).color;
+			if (c === AUTO_COLOR) this.buttons[writer].style.removeProperty("--inkwell-tool-color");
+			else this.buttons[writer].style.setProperty("--inkwell-tool-color", c);
+		}
 		const textMode = this.tool === "text";
 		const eraserMode = this.tool === "eraser";
 		// Only tools with options show the color / thickness group.
