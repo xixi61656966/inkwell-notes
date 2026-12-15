@@ -16,9 +16,12 @@ export type Op =
 	 * Edits of existing strokes (moved, resized, recolored; a mark's notes): their
 	 * versions before and after, in the same order.
 	 */
-	| { kind: "update"; before: Stroke[]; after: Stroke[] };
+	| { kind: "update"; before: Stroke[]; after: Stroke[] }
+	/** Several edits that undo and redo as one step (e.g. a partial erase: remove + add pieces). */
+	| { kind: "batch"; ops: Op[] };
 
 function opIsEmpty(op: Op): boolean {
+	if (op.kind === "batch") return op.ops.every(opIsEmpty);
 	return op.kind === "update" ? op.after.length === 0 : op.strokes.length === 0;
 }
 
@@ -39,6 +42,16 @@ export function replaceStrokes<T extends PageInk>(doc: T, next: readonly Stroke[
  * should be recorded for undo (with the ids and versions actually stored).
  */
 export function applyOp<T extends PageInk>(doc: T, op: Op): { doc: T; op: Op } {
+	if (op.kind === "batch") {
+		let d = doc;
+		const done: Op[] = [];
+		for (const sub of op.ops) {
+			const r = applyOp(d, sub);
+			d = r.doc;
+			done.push(r.op);
+		}
+		return { doc: d, op: { kind: "batch", ops: done } };
+	}
 	if (op.kind === "add") {
 		const r = addStrokes(doc, op.strokes);
 		return { doc: r.doc, op: { kind: "add", strokes: r.added } };
@@ -151,6 +164,11 @@ export class History {
 	}
 
 	private applyForward<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
+		if (op.kind === "batch") {
+			let d = doc;
+			for (const sub of op.ops) d = this.applyForward(d, sub, makeId);
+			return d;
+		}
 		if (op.kind === "update") return replaceStrokes(doc, op.after).doc;
 		if (op.kind === "erase") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
@@ -159,6 +177,11 @@ export class History {
 	}
 
 	private applyInverse<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
+		if (op.kind === "batch") {
+			let d = doc;
+			for (let i = op.ops.length - 1; i >= 0; i--) d = this.applyInverse(d, op.ops[i], makeId);
+			return d;
+		}
 		if (op.kind === "update") return replaceStrokes(doc, op.before).doc;
 		if (op.kind === "add") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);

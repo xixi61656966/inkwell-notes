@@ -52,6 +52,9 @@ export interface StrokeStyle {
 
 type PopoverKind = "color" | "width";
 
+/** Eraser radii offered in the toolbar (canvas units). */
+const ERASER_SIZES = [6, 12, 20, 32];
+
 /** Display name of a mark style in the current language. */
 export function markStyleLabel(style: MarkStyle): string {
 	return t(`style_${style}` as const);
@@ -203,6 +206,10 @@ export class InkToolbar extends Component {
 		return this.tool === "pen" || this.tool === "highlighter" ? this.tool : this.lastDrawTool;
 	}
 
+	eraserMode(): "partial" | "stroke" {
+		return this.host.settings.eraserMode;
+	}
+
 	/** Colors offered for recoloring a lasso selection. */
 	paletteColors(): string[] {
 		return [AUTO_COLOR, ...this.host.settings.palette];
@@ -331,9 +338,12 @@ export class InkToolbar extends Component {
 		this.closePopover();
 		if (same) return;
 		const styleMode = kind === "width" && this.tool === "text";
-		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${styleMode ? "style" : kind}` });
+		const eraserMode = kind === "width" && this.tool === "eraser";
+		const variant = styleMode ? "style" : eraserMode ? "eraser" : kind;
+		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${variant}` });
 		if (kind === "color") this.fillColorPopover(el);
 		else if (styleMode) this.fillStylePopover(el);
+		else if (eraserMode) this.fillEraserPopover(el);
 		else this.fillWidthPopover(el);
 		// Center under the button, kept inside the toolbar row.
 		const row = this.rowEl.getBoundingClientRect();
@@ -427,6 +437,34 @@ export class InkToolbar extends Component {
 			b.addEventListener("click", () => {
 				this.host.settings.markStyle = style;
 				this.refresh();
+				void this.host.saveSettings();
+				this.closePopover();
+			});
+		}
+	}
+
+	/** Eraser: whole strokes or only what it touches, and its size. */
+	private fillEraserPopover(el: HTMLElement): void {
+		const s = this.host.settings;
+		const modes = el.createDiv({ cls: "inkwell-eraser-modes" });
+		for (const mode of ["partial", "stroke"] as const) {
+			const b = modes.createEl("button", { cls: "inkwell-eraser-mode", text: t(mode === "partial" ? "eraserPartial" : "eraserStroke") });
+			b.toggleClass("is-active", s.eraserMode === mode);
+			b.addEventListener("click", () => {
+				s.eraserMode = mode;
+				void this.host.saveSettings();
+				this.closePopover();
+			});
+		}
+		const sizes = el.createDiv({ cls: "inkwell-eraser-sizes" });
+		for (const r of ERASER_SIZES) {
+			const b = sizes.createEl("button", { cls: "inkwell-width-option", attr: { "aria-label": `${t("eraser")} ${r}` } });
+			b.toggleClass("is-active", Math.abs(s.eraserRadius - r) < 0.5);
+			const dot = b.createSpan({ cls: "inkwell-eraser-dot" });
+			const d = Math.min(30, Math.max(6, r * 2 * this.previewScale));
+			dot.style.width = dot.style.height = `${d}px`;
+			b.addEventListener("click", () => {
+				s.eraserRadius = r;
 				void this.host.saveSettings();
 				this.closePopover();
 			});

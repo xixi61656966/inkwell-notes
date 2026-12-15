@@ -19,7 +19,8 @@ import {
 } from "../lasso";
 import { InputRouter, PointerAction } from "../input";
 import { MARK_FILL_OPACITY } from "../marks";
-import { MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
+import { compareStrokes, MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
+import { eraseFromStroke } from "../partialErase";
 import { AUTO_COLOR } from "../palette";
 import type { InkToolbar } from "./InkToolbar";
 
@@ -120,6 +121,8 @@ export class InkLayer extends Component {
 	} | null = null;
 	private holdTimer: number | null = null;
 	private erased: Stroke[] = [];
+	/** A partial-erase gesture: strokes it cut (as stored by the host) and the pieces now shown. */
+	private partial: { originals: Map<string, Stroke>; pieces: Map<string, Stroke> } | null = null;
 	/** Live text selection shown while dragging with the text tool. */
 	private preview: { rects: number[]; color: string; style: MarkStyle } | null = null;
 	/** A mark drawn with an outline (hovered, or open in the editor). */
@@ -629,6 +632,7 @@ export class InkLayer extends Component {
 			this.schedulePresent();
 		} else if (action === "erase") {
 			this.erased = [];
+			this.partial = toolbar.eraserMode() === "partial" ? { originals: new Map(), pieces: new Map() } : null;
 			this.eraseAlong(x, y, x, y);
 		}
 	}
@@ -733,6 +737,21 @@ export class InkLayer extends Component {
 			this.drawing = null;
 			this.host.onStroke(this, stroke);
 		} else if (a.action === "erase") {
+			const partial = this.partial;
+			this.partial = null;
+			if (partial) {
+				// One undo step: remove the touched strokes, add what is left of them.
+				if (partial.originals.size || partial.pieces.size) {
+					this.commitEdit({
+						kind: "batch",
+						ops: [
+							{ kind: "erase", strokes: [...partial.originals.values()] },
+							{ kind: "add", strokes: [...partial.pieces.values()] },
+						],
+					});
+				}
+				return;
+			}
 			const erased = this.erased;
 			this.erased = [];
 			if (erased.length) this.host.onEraseEnd(this, erased);
@@ -989,6 +1008,28 @@ export class InkLayer extends Component {
 
 	private eraseAlong(x0: number, y0: number, x1: number, y1: number): void {
 		const radius = this.host.eraserRadius() * this.widthScale;
+		const partial = this.partial;
+		if (partial) {
+			// Cut the touched strokes locally; the host gets the result when the gesture ends.
+			let changed = false;
+			const next: Stroke[] = [];
+			for (const s of this.ink.strokes) {
+				const left = eraseFromStroke(s, x0, y0, x1, y1, radius);
+				if (left === null) {
+					next.push(s);
+					continue;
+				}
+				changed = true;
+				if (partial.pieces.has(s.id)) partial.pieces.delete(s.id);
+				else partial.originals.set(s.id, s);
+				for (const p of left) {
+					partial.pieces.set(p.id, p);
+					next.push(p);
+				}
+			}
+			if (changed) this.setInk({ strokes: next.sort(compareStrokes), deleted: this.ink.deleted });
+			return;
+		}
 		const ids = strokesHitAlong(this.ink.strokes, x0, y0, x1, y1, radius);
 		if (ids.length === 0) return;
 		const hit = new Set(ids);

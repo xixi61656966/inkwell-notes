@@ -171,6 +171,40 @@
 	border-color: var(--interactive-accent);
 }
 
+.inkwell-popover-eraser {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-eraser-modes,
+.inkwell-eraser-sizes {
+	display: flex;
+	gap: 4px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode {
+	flex: 1;
+	height: 30px;
+	padding: 0 10px;
+	border: 2px solid transparent;
+	border-radius: 8px;
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.inkwell-eraser-dot {
+	display: block;
+	border-radius: 50%;
+	border: 1.5px solid var(--text-muted);
+	background: var(--background-secondary);
+	pointer-events: none;
+}
+
 .inkwell-width-option .inkwell-width-line {
 	width: 28px;
 }

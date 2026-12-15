@@ -39,6 +39,8 @@ export interface InkwellSettings {
 	defaultPaper: Paper;
 	/** PDFs (vault paths) shown with writable margins around their pages. */
 	marginPdfs: string[];
+	/** "partial" erases only what the eraser touches; "stroke" removes whole strokes. */
+	eraserMode: "partial" | "stroke";
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -59,6 +61,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	shapeSnap: true,
 	defaultPaper: { ...DEFAULT_PAPER },
 	marginPdfs: [],
+	eraserMode: "partial",
 };
 
 function isToolColor(value: unknown): value is string {
@@ -88,6 +91,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
 	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
 	if (!isPaper(s.defaultPaper)) s.defaultPaper = { ...DEFAULT_PAPER };
+	if (s.eraserMode !== "partial" && s.eraserMode !== "stroke") s.eraserMode = DEFAULT_SETTINGS.eraserMode;
 	s.marginPdfs = Array.isArray(s.marginPdfs) ? s.marginPdfs.filter((p): p is string => typeof p === "string") : [];
 	return s;
 }
