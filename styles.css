@@ -100,6 +100,59 @@
 	cursor: crosshair;
 }
 
+/* Bar under the canvas: drag it to change the height. */
+.inkwell-resize-handle {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	height: 14px;
+	cursor: ns-resize;
+	touch-action: none;
+	background: var(--background-secondary);
+	border-top: 1px solid var(--background-modifier-border);
+}
+
+.inkwell-resize-grip {
+	width: 48px;
+	height: 4px;
+	border-radius: 2px;
+	background: var(--text-faint);
+	pointer-events: none;
+}
+
+.inkwell-resize-handle:hover .inkwell-resize-grip,
+.inkwell.is-resizing .inkwell-resize-grip {
+	background: var(--interactive-accent);
+}
+
+.inkwell.is-resizing {
+	cursor: ns-resize;
+}
+
+/* Full screen: the canvas is moved to <body> and covers the window. */
+.inkwell.is-fullscreen {
+	position: fixed;
+	inset: 0;
+	z-index: var(--layer-modal, 50);
+	margin: 0;
+	border: none;
+	border-radius: 0;
+	display: flex;
+	flex-direction: column;
+	padding-top: env(safe-area-inset-top, 0);
+	padding-bottom: env(safe-area-inset-bottom, 0);
+}
+
+.inkwell.is-fullscreen .inkwell-surface {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.inkwell-placeholder {
+	min-height: 2em;
+}
+
 .inkwell-status {
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);

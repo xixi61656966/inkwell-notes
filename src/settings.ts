@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	language: "auto",
 	folder: "Inkwell",
 	inputMode: "pen-only",
-	defaultHeight: 600,
+	defaultHeight: 1000,
 	penWidth: 3,
 	eraserRadius: 12,
 	showHeaderButton: true,
@@ -145,7 +145,7 @@ export class InkwellSettingTab extends PluginSettingTab {
 			.setDesc(t("setHeightDesc"))
 			.addSlider((slider) =>
 				slider
-					.setLimits(200, 2000, 100)
+					.setLimits(200, 3000, 100)
 					.setValue(s.defaultHeight)
 					.setDynamicTooltip()
 					.onChange(async (value) => {

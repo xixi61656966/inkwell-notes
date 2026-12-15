@@ -34,7 +34,10 @@ Planned: PDF annotation, lasso selection, highlighter, zoom.
    ````
 
 3. Write on the canvas. Changes save automatically about a second after you stop.
-4. Use **Extend canvas** (the button under the canvas) to add more space.
+4. Change the size:
+   - Drag the **bar under the canvas** up or down to set the height. It never cuts off existing ink.
+   - **Extend canvas** (bottom right) adds a page's worth of space in one click.
+   - The **full screen** button (top right) gives the canvas the whole window. Press it again or `Esc` to go back.
 
 You can embed the same canvas in more than one note. Every copy stays in sync.
 
@@ -68,7 +71,8 @@ If you use the [BRAT](https://github.com/TfTHacker/obsidian42-brat) plugin, add 
   "format": "inkwell",
   "version": 1,
   "width": 1000,          // logical width; the canvas scales to the note width
-  "height": 600,
+  "height": 1000,
+  "heightChangedAt": 1765700000000, // last resize; the newest one wins when devices merge
   "deleted": ["…ids of erased strokes…"],
   "strokes": [
     { "id": "…", "color": "auto", "width": 3, "points": [x, y, pressure, x, y, pressure, …], "createdAt": 1765700000000 }

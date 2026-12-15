@@ -13,6 +13,7 @@ import {
 	sameContent,
 	serializeDoc,
 	Stroke,
+	withHeight,
 } from "../src/model";
 
 function stroke(id: string, createdAt = 1, points = [0, 0, 0.5, 10, 10, 0.5]): Stroke {
@@ -104,6 +105,29 @@ describe("mergeDocs", () => {
 		const y = doc([{ ...stroke("dup"), color: "#222222" }]);
 		expect(mergeDocs(x, y)).toEqual(mergeDocs(y, x));
 		expect(mergeDocs(x, y).strokes).toHaveLength(1);
+	});
+
+	it("takes the most recently changed height, so canvases can shrink", () => {
+		const tall = withHeight(doc([]), 1500, 1000);
+		const shrunk = withHeight(tall, 700, 2000);
+		expect(mergeDocs(tall, shrunk).height).toBe(700);
+		expect(mergeDocs(shrunk, tall).height).toBe(700);
+		// An old file that never recorded a height change loses to any change.
+		expect(mergeDocs(doc([], [], 1800), shrunk).height).toBe(700);
+	});
+
+	it("stamps every height change later than the previous one", () => {
+		const a = withHeight(doc([]), 800, 5000);
+		const b = withHeight(a, 900, 10); // device clock behind
+		expect(b.heightChangedAt).toBeGreaterThan(a.heightChangedAt);
+		expect(mergeDocs(a, b).height).toBe(900);
+	});
+
+	it("round-trips heightChangedAt and reads old files without it", () => {
+		const d = withHeight(doc([stroke("a")]), 1234, 42);
+		expect(parseDoc(serializeDoc(d))).toEqual(d);
+		const old = JSON.stringify({ format: "inkwell", version: 1, width: 1000, height: 800, strokes: [], deleted: [] });
+		expect(parseDoc(old).heightChangedAt).toBe(0);
 	});
 
 	it("simulates two devices drawing and erasing offline", () => {

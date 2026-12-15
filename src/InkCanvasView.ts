@@ -14,6 +14,7 @@ import {
 	roundPoints,
 	sameContent,
 	Stroke,
+	withHeight,
 } from "./model";
 import type { InkwellSettings } from "./settings";
 import type { InkStore } from "./store";
@@ -68,6 +69,10 @@ export class InkCanvasView extends MarkdownRenderChild {
 	/** Filled outline of each finished stroke; strokes never change, so this is keyed by id. */
 	private readonly pathCache = new Map<string, Path2D>();
 	private frame: number | null = null;
+	private resizeFrame: number | null = null;
+	private resizeDrag: { pointerId: number; startY: number; startHeight: number; minHeight: number } | null = null;
+	/** Marks the canvas's place in the note while it is shown full screen. */
+	private placeholder: HTMLElement | null = null;
 	private autoColor = "#222";
 	private statusEl!: HTMLElement;
 	private buttons: Record<string, HTMLButtonElement> = {};
@@ -123,6 +128,9 @@ export class InkCanvasView extends MarkdownRenderChild {
 		toolbar.createDiv({ cls: "inkwell-spacer" });
 		this.buttons.undo = this.makeButton(toolbar, "undo-2", t("undo"), () => this.undo());
 		this.buttons.redo = this.makeButton(toolbar, "redo-2", t("redo"), () => this.redo());
+		this.buttons.fullscreen = this.makeButton(toolbar, "maximize-2", t("fullscreen"), () =>
+			this.toggleFullscreen(),
+		);
 
 		this.surfaceEl = root.createDiv({ cls: "inkwell-surface" });
 		this.canvas = this.surfaceEl.createEl("canvas", { cls: "inkwell-canvas" });
@@ -137,9 +145,38 @@ export class InkCanvasView extends MarkdownRenderChild {
 			this.frame = null;
 		});
 
+		// Drag this bar up or down to change the canvas height.
+		const handle = root.createDiv({
+			cls: "inkwell-resize-handle",
+			attr: { "aria-label": t("resizeHandle"), role: "separator" },
+		});
+		handle.createDiv({ cls: "inkwell-resize-grip" });
+		this.registerDomEvent(handle, "pointerdown", (e) => this.onHandleDown(handle, e));
+		this.registerDomEvent(handle, "pointermove", (e) => this.onHandleMove(e));
+		this.registerDomEvent(handle, "pointerup", (e) => this.onHandleEnd(handle, e));
+		this.registerDomEvent(handle, "pointercancel", (e) => this.onHandleEnd(handle, e));
+
 		const footer = root.createDiv({ cls: "inkwell-footer" });
 		this.statusEl = footer.createSpan({ cls: "inkwell-status" });
 		this.makeButton(footer, "arrow-down-to-line", t("extend"), () => this.extend());
+
+		const ownerDoc = root.ownerDocument;
+		this.registerDomEvent(ownerDoc, "keydown", (e) => {
+			if (e.key === "Escape" && this.placeholder) {
+				e.preventDefault();
+				e.stopPropagation();
+				this.exitFullscreen();
+			}
+		});
+		this.register(() => {
+			// Never leave a full-screen canvas behind on the page.
+			if (this.placeholder) {
+				this.placeholder.remove();
+				this.placeholder = null;
+				this.rootEl.remove();
+			}
+			if (this.resizeFrame !== null) window.cancelAnimationFrame(this.resizeFrame);
+		});
 
 		// Keep the editor from treating taps on the canvas as clicks into the code block.
 		for (const type of ["mousedown", "click", "dblclick"] as const) {
@@ -318,10 +355,94 @@ export class InkCanvasView extends MarkdownRenderChild {
 	}
 
 	private extend(): void {
-		if (!this.loaded) return;
+		if (!this.loaded || this.blockedByError) return;
 		const minimum = contentBottom(this.doc.strokes);
-		this.commit({ ...this.doc, height: clampHeight(Math.max(this.doc.height, minimum) + EXTEND_BY) });
+		this.commit(withHeight(this.doc, Math.max(this.doc.height, minimum) + EXTEND_BY));
 		this.resize();
+	}
+
+	// ----- Resizing by dragging the bar under the canvas -----
+
+	private onHandleDown(handle: HTMLElement, e: PointerEvent): void {
+		if (!this.loaded || this.blockedByError || this.resizeDrag) return;
+		if (e.pointerType === "mouse" && e.button !== 0) return;
+		e.preventDefault();
+		e.stopPropagation();
+		try {
+			handle.setPointerCapture(e.pointerId);
+		} catch {
+			// Not fatal.
+		}
+		this.resizeDrag = {
+			pointerId: e.pointerId,
+			startY: e.clientY,
+			startHeight: this.doc.height,
+			// Never cut off existing ink.
+			minHeight: clampHeight(contentBottom(this.doc.strokes) + 20),
+		};
+		this.rootEl.addClass("is-resizing");
+	}
+
+	private onHandleMove(e: PointerEvent): void {
+		const drag = this.resizeDrag;
+		if (!drag || drag.pointerId !== e.pointerId) return;
+		e.preventDefault();
+		const wanted = drag.startHeight + (e.clientY - drag.startY) / (this.scale || 1);
+		const height = clampHeight(Math.max(drag.minHeight, wanted));
+		if (height === this.doc.height) return;
+		this.doc = { ...this.doc, height };
+		if (this.resizeFrame === null) {
+			this.resizeFrame = window.requestAnimationFrame(() => {
+				this.resizeFrame = null;
+				this.resize();
+			});
+		}
+	}
+
+	private onHandleEnd(handle: HTMLElement, e: PointerEvent): void {
+		const drag = this.resizeDrag;
+		if (!drag || drag.pointerId !== e.pointerId) return;
+		this.resizeDrag = null;
+		this.rootEl.removeClass("is-resizing");
+		if (handle.hasPointerCapture(e.pointerId)) handle.releasePointerCapture(e.pointerId);
+		if (this.doc.height !== drag.startHeight) this.commit(withHeight(this.doc, this.doc.height));
+		this.resize();
+	}
+
+	// ----- Full screen -----
+
+	private toggleFullscreen(): void {
+		if (this.placeholder) this.exitFullscreen();
+		else this.enterFullscreen();
+	}
+
+	/** Moves the canvas to the top of the page, covering the whole window. */
+	private enterFullscreen(): void {
+		if (this.placeholder) return;
+		const doc = this.rootEl.ownerDocument;
+		const placeholder = doc.createElement("div");
+		placeholder.className = "inkwell-placeholder";
+		this.rootEl.replaceWith(placeholder);
+		doc.body.appendChild(this.rootEl);
+		this.placeholder = placeholder;
+		this.rootEl.addClass("is-fullscreen");
+		this.updateFullscreenButton();
+	}
+
+	private exitFullscreen(): void {
+		if (!this.placeholder) return;
+		this.rootEl.removeClass("is-fullscreen");
+		this.placeholder.replaceWith(this.rootEl);
+		this.placeholder = null;
+		this.updateFullscreenButton();
+	}
+
+	private updateFullscreenButton(): void {
+		const b = this.buttons.fullscreen;
+		if (!b) return;
+		const on = this.placeholder !== null;
+		setIcon(b, on ? "minimize-2" : "maximize-2");
+		b.setAttribute("aria-label", on ? t("exitFullscreen") : t("fullscreen"));
 	}
 
 	// ----- Pointer input -----
@@ -348,7 +469,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 			lastX: x,
 			lastY: y,
 			lastClientY: e.clientY,
-			scroller: action === "scroll" ? findScroller(this.rootEl) : null,
+			scroller: action === "scroll" ? findScroller(this.canvas) : null,
 		});
 		e.preventDefault();
 		if (action === "ignore") return;

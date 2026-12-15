@@ -35,6 +35,11 @@ export interface InkDoc {
 	version: number;
 	width: number;
 	height: number;
+	/**
+	 * When the height was last changed (ms since epoch; 0 = never). The most
+	 * recent change wins on merge, so a canvas can be made shorter as well as taller.
+	 */
+	heightChangedAt: number;
 	strokes: Stroke[];
 	deleted: string[];
 }
@@ -47,9 +52,15 @@ export function createDoc(height: number): InkDoc {
 		version: FORMAT_VERSION,
 		width: LOGICAL_WIDTH,
 		height: clampHeight(height),
+		heightChangedAt: 0,
 		strokes: [],
 		deleted: [],
 	};
+}
+
+/** Returns `doc` with a new height, stamped so it wins over older heights when merged. */
+export function withHeight(doc: InkDoc, height: number, now: number = Date.now()): InkDoc {
+	return { ...doc, height: clampHeight(height), heightChangedAt: Math.max(now, doc.heightChangedAt + 1) };
 }
 
 export function clampHeight(height: number): number {
@@ -116,6 +127,8 @@ export function parseDoc(text: string): InkDoc {
 		version: FORMAT_VERSION,
 		width: LOGICAL_WIDTH,
 		height: clampHeight(typeof obj.height === "number" ? obj.height : MIN_HEIGHT),
+		heightChangedAt:
+			typeof obj.heightChangedAt === "number" && Number.isFinite(obj.heightChangedAt) ? obj.heightChangedAt : 0,
 		strokes: [],
 		deleted: [],
 	};
@@ -130,6 +143,7 @@ export function serializeDoc(doc: InkDoc): string {
 		version: doc.version,
 		width: doc.width,
 		height: doc.height,
+		heightChangedAt: doc.heightChangedAt,
 	};
 	const headText = JSON.stringify(head, null, 2).slice(0, -2); // drop trailing "\n}"
 	return (
@@ -157,11 +171,21 @@ export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
 		// Strokes are immutable; if two differ anyway, keep a deterministic one.
 		if (!existing || JSON.stringify(s) < JSON.stringify(existing)) byId.set(s.id, s);
 	}
+	// Height: the most recent change wins; on a tie (e.g. both never changed) the larger one.
+	const h =
+		a.heightChangedAt !== b.heightChangedAt
+			? a.heightChangedAt > b.heightChangedAt
+				? a
+				: b
+			: a.height >= b.height
+				? a
+				: b;
 	return {
 		format: FORMAT,
 		version: FORMAT_VERSION,
 		width: LOGICAL_WIDTH,
-		height: clampHeight(Math.max(a.height, b.height)),
+		height: clampHeight(h.height),
+		heightChangedAt: h.heightChangedAt,
 		strokes: [...byId.values()].sort(compareStrokes),
 		deleted: [...deleted].sort(),
 	};
@@ -169,7 +193,7 @@ export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
 
 /** True when both documents have the same visible content and tombstones. */
 export function sameContent(a: InkDoc, b: InkDoc): boolean {
-	if (a.height !== b.height) return false;
+	if (a.height !== b.height || a.heightChangedAt !== b.heightChangedAt) return false;
 	if (a.strokes.length !== b.strokes.length || a.deleted.length !== b.deleted.length) return false;
 	for (let i = 0; i < a.strokes.length; i++) if (a.strokes[i].id !== b.strokes[i].id) return false;
 	for (let i = 0; i < a.deleted.length; i++) if (a.deleted[i] !== b.deleted[i]) return false;
