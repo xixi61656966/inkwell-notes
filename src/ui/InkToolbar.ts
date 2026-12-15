@@ -40,6 +40,8 @@ export interface ToolbarActions {
 	extra?: ToolbarButton[];
 	/** Show the text-highlight tool (PDF only). */
 	textTool?: boolean;
+	/** Show a "read" tool that leaves the page to the PDF reader, and start with it (PDF only). */
+	readTool?: boolean;
 }
 
 export interface StrokeStyle {
@@ -105,6 +107,10 @@ export class InkToolbar extends Component {
 	private build(): void {
 		const bar = this.rowEl.createDiv({ cls: "inkwell-toolbar", attr: { role: "toolbar" } });
 
+		if (this.actions.readTool) {
+			this.tool = "read";
+			this.buttons.read = this.makeButton(bar, "mouse-pointer-2", t("readTool"), () => this.setTool("read"));
+		}
 		this.buttons.pen = this.makeButton(bar, "pencil", t("pen"), () => this.setTool("pen"));
 		this.buttons.highlighter = this.makeButton(bar, "highlighter", t("highlighter"), () =>
 			this.setTool("highlighter"),
@@ -193,7 +199,12 @@ export class InkToolbar extends Component {
 	/** The pen or highlighter whose color and width the toolbar shows. */
 	get drawTool(): DrawTool {
 		if (this.tool === "text") return "highlighter";
-		return this.tool === "eraser" ? this.lastDrawTool : this.tool;
+		return this.tool === "eraser" || this.tool === "read" ? this.lastDrawTool : this.tool;
+	}
+
+	/** Select a tool from outside (e.g. back to reading after a gesture). */
+	selectTool(tool: Tool): void {
+		this.setTool(tool);
 	}
 
 	strokeStyle(tool: DrawTool): StrokeStyle {
@@ -228,7 +239,7 @@ export class InkToolbar extends Component {
 		if (this.tool === "text") this.host.settings.markColor = color;
 		else if (tool === "pen") this.host.settings.penColor = color;
 		else this.host.settings.highlighterColor = color;
-		// Picking a color while erasing switches back to drawing; the text tool stays.
+		// Picking a color while erasing switches back to drawing; the text and read tools stay.
 		if (this.tool === "eraser") this.tool = tool;
 		this.refresh();
 		void this.host.saveSettings();
@@ -254,7 +265,7 @@ export class InkToolbar extends Component {
 	/** Re-reads colors and widths from settings (after they change elsewhere). */
 	refresh(): void {
 		if (!this.buttons.pen) return;
-		for (const tool of ["pen", "highlighter", "text", "eraser"] as const) {
+		for (const tool of ["read", "pen", "highlighter", "text", "eraser"] as const) {
 			this.buttons[tool]?.toggleClass("is-active", this.tool === tool);
 		}
 		const tool = this.drawTool;
@@ -316,7 +327,10 @@ export class InkToolbar extends Component {
 		// Center under the button, kept inside the toolbar row.
 		const row = this.rowEl.getBoundingClientRect();
 		const a = anchor.getBoundingClientRect();
-		el.style.top = `${a.bottom - row.top + 6}px`;
+		// Open below the button, or above it when the toolbar sits low in the window.
+		const winH = this.rowEl.ownerDocument.defaultView?.innerHeight ?? 10000;
+		const below = a.bottom + 6 + el.offsetHeight <= winH - 8;
+		el.style.top = below ? `${a.bottom - row.top + 6}px` : `${a.top - row.top - 6 - el.offsetHeight}px`;
 		const left = a.left + a.width / 2 - row.left - el.offsetWidth / 2;
 		el.style.left = `${Math.max(4, Math.min(left, row.width - el.offsetWidth - 4))}px`;
 		this.popover = { kind, el, anchor };

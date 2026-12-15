@@ -1,0 +1,1051 @@
+import { App, Component, FileView, Notice, setIcon, TFile } from "obsidian";
+import { addStrokes, eraseStrokes, PagedHistory, replaceStroke } from "./history";
+import { t } from "./i18n";
+import { InputRouter } from "./input";
+import { filterMarks, listMarks, MARK_COLORS } from "./marks";
+import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
+import { currentPageIndex } from "./pdfLayout";
+import { openPdfDocument, PdfDocument } from "./pdfjs";
+import { createPdfDoc, mergePdfDocs, pageInk, pdfInkPath, PdfInkDoc, samePdfContent, withPageInk } from "./pdfModel";
+import type { InkwellSettings } from "./settings";
+import type { InkStore } from "./store";
+import { caretAt, roundRects, selectBetween, selectionToPageRects, TextBox, textBoxes } from "./textSelect";
+import type { Tool } from "./tools";
+import { InkLayer, InkLayerHost } from "./ui/InkLayer";
+import { InkToolbar, markStyleLabel } from "./ui/InkToolbar";
+import { fillSideCard, MarkEditor, MarkListPanel, MarkPatch } from "./ui/MarkUi";
+
+export interface AnnotatorHost {
+	app: App;
+	settings: InkwellSettings;
+	pdfStore: InkStore<PdfInkDoc>;
+	saveSettings(): Promise<void>;
+	attachView(view: { path: string; onExternalChange(): Promise<void> }): void;
+	detachView(view: { path: string; onExternalChange(): Promise<void> }): void;
+}
+
+/**
+ * Selectors for Obsidian's PDF reader (PDF.js viewer). Obsidian has no public
+ * API for its reader, so these are the only places that depend on its DOM.
+ */
+const PAGE_SELECTOR = "div.page[data-page-number]";
+const PAPER_SELECTOR = ".canvasWrapper";
+const VIEWER_SCROLLER_SELECTOR = ".pdf-viewer-container";
+
+const SAVE_DELAY_MS = 800;
+/** A side card is only shown where the margin beside the page has at least this much room. */
+const SIDE_CARD_MIN_ROOM = 170;
+
+interface PageEntry {
+	n: number;
+	pageEl: HTMLElement;
+	/** Our element inside the page's paper box; holds the ink canvas. */
+	host: HTMLElement | null;
+	layer: InkLayer | null;
+	visible: boolean;
+	text: TextBox[] | null;
+	textLoading: Promise<void> | null;
+}
+
+/**
+ * Adds Inkwell to one tab of Obsidian's own PDF reader: an ink layer on each
+ * visible page, a floating toolbar, and text annotations. The reader keeps
+ * doing everything else (rendering, scrolling, zoom, text selection, links).
+ * Ink lives in its own JSON file; the PDF is only read.
+ */
+export class PdfAnnotator extends Component implements InkLayerHost {
+	/** Vault path of the ink file (the plugin routes file-change events by it). */
+	path: string;
+	readonly router: InputRouter;
+	toolbar!: InkToolbar;
+
+	private doc: PdfInkDoc;
+	private loaded = false;
+	private dirty = false;
+	private saving = false;
+	private saveTimer: number | null = null;
+	private blockedByError = false;
+	private readonly history = new PagedHistory();
+
+	private pdf: PdfDocument | null = null;
+	private readonly sizes = new Map<number, { width: number; height: number }>();
+	private readonly entries = new Map<HTMLElement, PageEntry>();
+	private readonly layerEntry = new Map<InkLayer, PageEntry>();
+	private intersection: IntersectionObserver | null = null;
+	private resize: ResizeObserver | null = null;
+	private scanFrame: number | null = null;
+
+	/** Our floating UI (toolbar, popovers, editor, side card, list) over the reader. */
+	private uiEl!: HTMLElement;
+	private hidden = false;
+
+	constructor(
+		private readonly view: FileView,
+		private readonly host: AnnotatorHost,
+		public file: TFile,
+	) {
+		super();
+		this.path = pdfInkPath(host.settings.folder, file.path);
+		this.doc = createPdfDoc(file.path);
+		this.router = new InputRouter(host.settings.inputMode);
+	}
+
+	private get root(): HTMLElement {
+		return this.view.contentEl;
+	}
+
+	private get win(): Window {
+		return this.root.ownerDocument.defaultView ?? window;
+	}
+
+	onload(): void {
+		const root = this.root;
+		root.addClass("inkwell-pdf-host");
+		this.uiEl = root.createDiv({ cls: "inkwell-native-ui" });
+
+		this.toolbar = new InkToolbar(this.uiEl, this.host, {
+			undo: () => this.undo(),
+			redo: () => this.redo(),
+			clear: () => this.clearCurrentPage(),
+			canClear: () => this.canEdit() && pageInk(this.doc, this.currentPage()).strokes.length > 0,
+			clearLabel: t("clearPage"),
+			clearConfirmLabel: t("clearPageConfirm"),
+			textTool: true,
+			readTool: true,
+			extra: [{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() }],
+		});
+		this.addChild(this.toolbar);
+		this.toolbar.onToolChange = (tool) => this.onToolChange(tool);
+		this.onToolChange(this.toolbar.tool);
+
+		this.host.attachView(this);
+		this.register(() => this.host.detachView(this));
+
+		this.resize = new ResizeObserver((items) => {
+			for (const item of items) {
+				for (const e of this.entries.values()) {
+					if (e.host === item.target && e.layer) e.layer.layout(e.host.clientWidth);
+				}
+			}
+			this.repositionFloating();
+		});
+		const mutation = new MutationObserver(() => this.scheduleScan());
+		mutation.observe(root, { childList: true, subtree: true });
+		this.register(() => {
+			mutation.disconnect();
+			this.resize?.disconnect();
+			this.intersection?.disconnect();
+			if (this.scanFrame !== null) this.win.cancelAnimationFrame(this.scanFrame);
+		});
+
+		// Scroll events do not bubble; capture them from the reader's scroller, whenever it appears.
+		this.registerDomEvent(root, "scroll", () => this.repositionFloating(), { capture: true, passive: true });
+
+		this.registerInteraction();
+		void this.loadDocument();
+	}
+
+	onunload(): void {
+		this.closeEditor();
+		this.panel?.destroy();
+		this.panel = null;
+		this.hideSelectionPopover();
+		this.hideSideCard();
+		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		this.saveTimer = null;
+		if (this.dirty) void this.save();
+		for (const e of this.entries.values()) this.releaseLayer(e);
+		this.entries.clear();
+		this.uiEl.remove();
+		this.root.removeClass("inkwell-pdf-host");
+		this.root.removeClass("inkwell-drawing");
+		if (this.pdf) void this.pdf.destroy();
+		this.pdf = null;
+	}
+
+	/** Shows or hides Inkwell's toolbar and ink on this PDF. */
+	setHidden(hidden: boolean): void {
+		this.hidden = hidden;
+		this.root.toggleClass("inkwell-hidden", hidden);
+		if (hidden) {
+			this.toolbar.selectTool("read");
+			this.closeEditor();
+			this.hideSelectionPopover();
+			this.hideSideCard();
+		}
+	}
+
+	isHidden(): boolean {
+		return this.hidden;
+	}
+
+	/** Called by the plugin after settings change. */
+	refreshPalette(): void {
+		this.toolbar.closePopover();
+		this.toolbar.refresh();
+	}
+
+	// ----- Loading -----
+
+	private async loadDocument(): Promise<void> {
+		try {
+			this.pdf = await openPdfDocument(this.host.app, this.file);
+		} catch (e) {
+			new Notice(t("pdfLoadFailed", { path: this.file.path, reason: (e as Error).message }));
+			return;
+		}
+		try {
+			const disk = await this.host.pdfStore.load(this.path);
+			if (disk) this.doc = mergePdfDocs(createPdfDoc(this.file.path), disk);
+			this.loaded = true;
+		} catch (e) {
+			this.blockedByError = true;
+			new Notice(t("loadError", { path: this.path, reason: (e as Error).message }));
+		}
+		this.scan();
+		this.updateToolbar();
+	}
+
+	private async pageSize(n: number): Promise<{ width: number; height: number } | null> {
+		const known = this.sizes.get(n);
+		if (known) return known;
+		const pdf = this.pdf;
+		if (!pdf || n < 1 || n > pdf.numPages) return null;
+		const vp = (await pdf.getPage(n)).getViewport({ scale: 1 });
+		const size = { width: vp.width, height: vp.height };
+		this.sizes.set(n, size);
+		return size;
+	}
+
+	/** Loads the text runs of a page once (used by the stylus text tool). */
+	private loadText(e: PageEntry): Promise<void> {
+		if (e.text) return Promise.resolve();
+		if (e.textLoading) return e.textLoading;
+		const pdf = this.pdf;
+		if (!pdf) return Promise.resolve();
+		e.textLoading = (async () => {
+			try {
+				const page = await pdf.getPage(e.n);
+				const content = await page.getTextContent();
+				e.text = textBoxes(content.items, page.getViewport({ scale: 1 }).transform);
+			} catch (err) {
+				console.warn("Inkwell: could not read text of page", e.n, err);
+				e.text = [];
+			} finally {
+				e.textLoading = null;
+			}
+		})();
+		return e.textLoading;
+	}
+
+	// ----- Pages of the reader -----
+
+	/** The reader's scrolling element (also what a finger drag scrolls while drawing). */
+	scroller(): HTMLElement | null {
+		return this.root.querySelector<HTMLElement>(VIEWER_SCROLLER_SELECTOR) ?? this.root;
+	}
+
+	private scheduleScan(): void {
+		if (this.scanFrame !== null) return;
+		this.scanFrame = this.win.requestAnimationFrame(() => {
+			this.scanFrame = null;
+			this.scan();
+		});
+	}
+
+	/** Finds the reader's page elements and keeps our layers attached to them. */
+	private scan(): void {
+		if (!this.pdf) return;
+		const scroller = this.scroller();
+		if (!this.intersection) {
+			this.intersection = new IntersectionObserver((items) => this.onIntersect(items), {
+				root: scroller,
+				rootMargin: "50% 0px 50% 0px",
+			});
+		}
+		const seen = new Set<HTMLElement>();
+		for (const pageEl of Array.from(this.root.querySelectorAll<HTMLElement>(PAGE_SELECTOR))) {
+			seen.add(pageEl);
+			let e = this.entries.get(pageEl);
+			if (!e) {
+				const n = Number(pageEl.getAttribute("data-page-number"));
+				if (!Number.isInteger(n) || n < 1) continue;
+				e = { n, pageEl, host: null, layer: null, visible: false, text: null, textLoading: null };
+				this.entries.set(pageEl, e);
+				this.intersection.observe(pageEl);
+			}
+			// PDF.js may rebuild a page's content (e.g. after zooming): re-attach our layer.
+			if (e.visible) void this.ensureLayer(e);
+		}
+		for (const [el, e] of [...this.entries]) {
+			if (!seen.has(el)) {
+				this.releaseLayer(e);
+				this.intersection.unobserve(el);
+				this.entries.delete(el);
+			}
+		}
+	}
+
+	private onIntersect(items: IntersectionObserverEntry[]): void {
+		for (const item of items) {
+			const e = this.entries.get(item.target as HTMLElement);
+			if (!e) continue;
+			e.visible = item.isIntersecting;
+			if (e.visible) void this.ensureLayer(e);
+			else this.releaseLayer(e);
+		}
+	}
+
+	private async ensureLayer(e: PageEntry): Promise<void> {
+		const paper = e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR);
+		if (!paper) return; // not rendered yet; the next DOM change brings us back
+		if (e.host && e.host.parentElement === paper && e.layer) return;
+		const size = await this.pageSize(e.n);
+		if (!size || !e.visible) return;
+
+		// Inside the paper box, so PDF.js's own live zoom transforms move the ink too,
+		// and the ink shares a compositing group with the PDF canvas (for multiply).
+		if (this.win.getComputedStyle(paper).position === "static") paper.style.position = "relative";
+		if (!e.host) {
+			e.host = paper.ownerDocument.createElement("div");
+			e.host.className = "inkwell-native-host";
+		}
+		if (e.host.parentElement !== paper) paper.appendChild(e.host);
+		if (!e.layer) {
+			const layer = new InkLayer(e.host, this, size.width, size.height, size.width / 1000, "inkwell-pdf-ink");
+			layer.setFluid(true);
+			this.addChild(layer);
+			this.layerEntry.set(layer, e);
+			e.layer = layer;
+			layer.setInk(pageInk(this.doc, e.n), false);
+			this.resize?.observe(e.host);
+		}
+		e.layer.layout(e.host.clientWidth || paper.clientWidth);
+		if (this.toolbar.tool === "text") void this.loadText(e);
+		this.updateToolbar();
+	}
+
+	private releaseLayer(e: PageEntry): void {
+		if (e.layer && !e.layer.isBusy()) {
+			this.layerEntry.delete(e.layer);
+			this.removeChild(e.layer);
+			e.layer = null;
+		}
+		if (e.host && !e.layer) {
+			this.resize?.unobserve(e.host);
+			e.host.remove();
+			e.host = null;
+		}
+	}
+
+	private entryFor(n: number): PageEntry | null {
+		for (const e of this.entries.values()) if (e.n === n) return e;
+		return null;
+	}
+
+	/** The page in the middle of the reader's viewport. */
+	private currentPage(): number {
+		const list = [...this.entries.values()].sort((a, b) => a.n - b.n);
+		if (list.length === 0) return 1;
+		const sc = this.scroller();
+		if (!sc) return list[0].n;
+		const box = sc.getBoundingClientRect();
+		const tops = list.map((e) => e.pageEl.getBoundingClientRect().top - box.top);
+		const heights = list.map((e) => e.pageEl.getBoundingClientRect().height);
+		return list[currentPageIndex(tops, heights, box.height / 2)].n;
+	}
+
+	// ----- InkLayerHost -----
+
+	inputMode(): "pen-only" | "all" {
+		return this.host.settings.inputMode;
+	}
+
+	eraserRadius(): number {
+		return this.host.settings.eraserRadius;
+	}
+
+	canEdit(): boolean {
+		return this.loaded && !this.blockedByError && !this.hidden;
+	}
+
+	onStroke(layer: InkLayer, stroke: Stroke): void {
+		const e = this.layerEntry.get(layer);
+		if (!e) return;
+		const r = addStrokes(pageInk(this.doc, e.n), [stroke]);
+		this.history.record(e.n, { kind: "add", strokes: r.added });
+		this.doc = withPageInk(this.doc, e.n, r.doc);
+		this.markDirty();
+		layer.acceptStroke(r.doc, r.added);
+		if (stroke.rects) this.refreshPanel();
+	}
+
+	onErase(layer: InkLayer, strokes: Stroke[]): void {
+		const e = this.layerEntry.get(layer);
+		if (!e) return;
+		const ink = eraseStrokes(
+			pageInk(this.doc, e.n),
+			strokes.map((s) => s.id),
+		);
+		this.doc = withPageInk(this.doc, e.n, ink);
+		layer.setInk(ink);
+	}
+
+	onEraseEnd(layer: InkLayer, erased: Stroke[]): void {
+		const e = this.layerEntry.get(layer);
+		if (!e) return;
+		this.history.record(e.n, { kind: "erase", strokes: erased });
+		this.markDirty();
+		if (erased.some((s) => s.rects)) this.refreshPanel();
+	}
+
+	// ----- Tools -----
+
+	private onToolChange(tool: Tool): void {
+		this.closeEditor();
+		this.hideSelectionPopover();
+		// While a drawing tool is active our canvases take the input instead of the reader's text layer.
+		this.root.toggleClass("inkwell-drawing", tool !== "read");
+		this.root.toggleClass("is-text-tool", tool === "text");
+		if (tool === "text") for (const e of this.entries.values()) if (e.layer) void this.loadText(e);
+	}
+
+	// ----- Stylus text tool (drag across text) -----
+
+	private selection: { entry: PageEntry; anchor: ReturnType<typeof caretAt> } | null = null;
+
+	onTextSelect(
+		layer: InkLayer,
+		phase: "start" | "move" | "end",
+		x: number,
+		y: number,
+		info: { clientX: number; clientY: number; moved: boolean },
+	): void {
+		const e = this.layerEntry.get(layer);
+		if (!e) return;
+		const boxes = e.text;
+		const style = this.toolbar.markStyle();
+		if (phase === "start") {
+			this.closeEditor();
+			if (!boxes) void this.loadText(e);
+			this.selection = { entry: e, anchor: boxes ? caretAt(boxes, x, y) : null };
+			return;
+		}
+		const sel = this.selection;
+		if (!sel || sel.entry !== e) return;
+		if (!sel.anchor && boxes) sel.anchor = caretAt(boxes, x, y);
+		if (phase === "move") {
+			if (!boxes || !sel.anchor) return;
+			const focus = caretAt(boxes, x, y);
+			if (focus) layer.setPreview(selectBetween(boxes, sel.anchor, focus).rects, style.color, style.style);
+			return;
+		}
+		this.selection = null;
+		layer.setPreview(null);
+		if (!info.moved) {
+			const hit = layer.highlightAt(x, y);
+			if (hit) this.openEditor(e.n, hit.id, false);
+			else if (boxes && boxes.length === 0) new Notice(t("noTextOnPage"));
+			return;
+		}
+		if (!boxes || !sel.anchor) {
+			if (boxes && boxes.length === 0) new Notice(t("noTextOnPage"));
+			return;
+		}
+		const focus = caretAt(boxes, x, y);
+		if (!focus) return;
+		const { rects, text } = selectBetween(boxes, sel.anchor, focus);
+		const id = this.addMark(e.n, rects, text, style.color, style.style);
+		if (id) this.openEditor(e.n, id, true);
+	}
+
+	/** Creates a text mark on a page; returns its id. */
+	private addMark(page: number, rects: number[], text: string, color: string, style: MarkStyle): string | null {
+		if (!this.canEdit() || rects.length === 0) return null;
+		const mark: Stroke = {
+			id: newStrokeId(),
+			color,
+			width: 0,
+			points: [],
+			createdAt: Date.now(),
+			rects: roundRects(rects),
+			text,
+		};
+		if (style !== "highlight") mark.style = style;
+		const r = addStrokes(pageInk(this.doc, page), [mark]);
+		this.history.record(page, { kind: "add", strokes: r.added });
+		this.doc = withPageInk(this.doc, page, r.doc);
+		this.markDirty();
+		const layer = this.entryFor(page)?.layer;
+		if (layer) layer.acceptStroke(r.doc, r.added);
+		this.refreshPanel();
+		return r.added[0]?.id ?? null;
+	}
+
+	// ----- Reading mode: native text selection, hover and click -----
+
+	private selectionPopover: HTMLElement | null = null;
+	private selectionTimer: number | null = null;
+
+	private registerInteraction(): void {
+		const root = this.root;
+		const doc = root.ownerDocument;
+
+		// Text selected with the reader's own selection: offer to mark it.
+		this.registerDomEvent(root, "pointerup", () => this.queueSelectionCheck(30));
+		this.registerDomEvent(doc, "selectionchange", () => this.queueSelectionCheck(350));
+
+		// Hover a mark that has notes: show its side card (mouse only, reading mode).
+		this.registerDomEvent(root, "pointermove", (e) => {
+			if (e.pointerType !== "mouse" || e.buttons !== 0 || this.editor || this.hidden) return;
+			this.hoverMark(this.markAtPoint(e.clientX, e.clientY));
+		});
+		this.registerDomEvent(root, "pointerleave", () => {
+			if (!this.editor) this.hoverMark(null);
+		});
+
+		// Click a mark in reading mode: open its editor (unless text is being selected).
+		this.registerDomEvent(root, "click", (e) => {
+			if (this.toolbar.tool !== "read" || this.hidden) return;
+			if (this.uiEl.contains(e.target as Node)) return;
+			const sel = this.win.getSelection();
+			if (sel && !sel.isCollapsed) return;
+			const hit = this.markAtPoint(e.clientX, e.clientY);
+			if (hit) this.openEditor(hit.page, hit.mark.id, false);
+		});
+
+		// Tapping outside the editor closes it (the whole edit becomes one undo step).
+		this.registerDomEvent(
+			root,
+			"pointerdown",
+			(e) => {
+				const target = e.target as Node | null;
+				if (!target) return;
+				if (this.selectionPopover && !this.selectionPopover.contains(target)) this.hideSelectionPopover();
+				if (!this.editor) return;
+				if (this.editor.el.contains(target) || this.sideCard?.contains(target)) return;
+				// A click on the same mark reopens it right away; anything else just closes.
+				this.closeEditor();
+			},
+			{ capture: true },
+		);
+
+		this.registerDomEvent(doc, "keydown", (e) => {
+			if (e.key !== "Escape" || !root.isShown()) return;
+			if (this.toolbar.handleEscape()) {
+				// closed a toolbar popover
+			} else if (this.selectionPopover) {
+				this.hideSelectionPopover();
+			} else if (this.editor) {
+				this.closeEditor();
+			} else if (this.panel) {
+				this.toggleMarkList();
+			} else {
+				return;
+			}
+			e.preventDefault();
+			e.stopPropagation();
+		});
+	}
+
+	/** The topmost mark under a window point, on whichever page is there. */
+	private markAtPoint(clientX: number, clientY: number): { page: number; mark: Stroke } | null {
+		for (const e of this.entries.values()) {
+			if (!e.layer) continue;
+			const r = e.layer.canvas.getBoundingClientRect();
+			if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) continue;
+			const p = e.layer.clientToLogical(clientX, clientY);
+			const mark = e.layer.highlightAt(p.x, p.y);
+			return mark ? { page: e.n, mark } : null;
+		}
+		return null;
+	}
+
+	private queueSelectionCheck(delay: number): void {
+		if (this.selectionTimer !== null) window.clearTimeout(this.selectionTimer);
+		this.selectionTimer = window.setTimeout(() => {
+			this.selectionTimer = null;
+			this.checkSelection();
+		}, delay);
+	}
+
+	/** Shows the quick menu next to text selected with the reader's own selection. */
+	private checkSelection(): void {
+		if (this.toolbar.tool !== "read" || this.hidden || !this.canEdit()) return;
+		const sel = this.win.getSelection();
+		if (!sel || sel.isCollapsed || sel.rangeCount === 0) {
+			this.hideSelectionPopover();
+			return;
+		}
+		const range = sel.getRangeAt(0);
+		const startPage = elementOf(range.startContainer)?.closest<HTMLElement>(PAGE_SELECTOR);
+		const endPage = elementOf(range.endContainer)?.closest<HTMLElement>(PAGE_SELECTOR);
+		if (!startPage || startPage !== endPage || !this.root.contains(startPage)) {
+			this.hideSelectionPopover();
+			return;
+		}
+		const e = this.entries.get(startPage);
+		const size = e ? this.sizes.get(e.n) : null;
+		const paper = startPage.querySelector<HTMLElement>(PAPER_SELECTOR);
+		if (!e || !size || !paper) return;
+		const rects = selectionToPageRects(
+			Array.from(range.getClientRects()),
+			paper.getBoundingClientRect(),
+			size.width,
+			size.height,
+		);
+		const text = sel.toString().trim();
+		if (rects.length === 0 || !text) return;
+		this.showSelectionPopover(range.getBoundingClientRect(), e.n, rects, text);
+	}
+
+	private showSelectionPopover(anchor: DOMRect, page: number, rects: number[], text: string): void {
+		this.hideSelectionPopover();
+		const pop = this.uiEl.createDiv({ cls: "inkwell-selection-popover", attr: { role: "toolbar" } });
+		const style = this.toolbar.markStyle();
+		const create = (color: string, openNote: boolean) => {
+			const id = this.addMark(page, rects, text, color, style.style);
+			this.win.getSelection()?.removeAllRanges();
+			this.hideSelectionPopover();
+			if (id) {
+				this.toolbar.rememberMarkColor(color);
+				if (openNote) this.openEditor(page, id, false);
+			}
+		};
+		for (const c of MARK_COLORS) {
+			const b = pop.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": `${markStyleLabel(style.style)} ${c}` } });
+			b.createSpan({ cls: "inkwell-swatch-dot" }).style.setProperty("--inkwell-swatch", c);
+			b.toggleClass("is-active", c === style.color);
+			b.addEventListener("click", () => create(c, false));
+		}
+		pop.createDiv({ cls: "inkwell-sep" });
+		this.popButton(pop, "highlighter", markStyleLabel(style.style), () => create(style.color, false));
+		this.popButton(pop, "message-square-plus", t("markAddNote"), () => create(style.color, true));
+		this.popButton(pop, "copy", t("copyText"), () => {
+			void this.copy(text);
+			this.hideSelectionPopover();
+		});
+		// Keep the native selection while pressing our buttons.
+		pop.addEventListener("pointerdown", (ev) => ev.preventDefault());
+		this.selectionPopover = pop;
+		const ui = this.uiEl.getBoundingClientRect();
+		const w = pop.offsetWidth;
+		const left = Math.max(8, Math.min(anchor.left + anchor.width / 2 - w / 2 - ui.left, ui.width - w - 8));
+		const below = anchor.bottom - ui.top + 8;
+		const top = below + pop.offsetHeight < ui.height - 70 ? below : anchor.top - ui.top - pop.offsetHeight - 8;
+		pop.style.left = `${left}px`;
+		pop.style.top = `${Math.max(8, top)}px`;
+	}
+
+	private popButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): void {
+		const b = parent.createEl("button", { cls: "inkwell-pop-button", attr: { "aria-label": label } });
+		setIcon(b.createSpan({ cls: "inkwell-mark-action-icon" }), icon);
+		b.createSpan({ text: label });
+		b.addEventListener("click", onClick);
+	}
+
+	private hideSelectionPopover(): void {
+		this.selectionPopover?.remove();
+		this.selectionPopover = null;
+	}
+
+	// ----- Mark editor, side card and list -----
+
+	private editor: MarkEditor | null = null;
+	/** The mark's version when the editor opened; one undo step covers the whole edit. */
+	private editBefore: Stroke | null = null;
+	private hovered: { page: number; id: string } | null = null;
+	private sideCard: HTMLElement | null = null;
+	private connector: HTMLElement | null = null;
+	private panel: MarkListPanel | null = null;
+
+	private findMark(page: number, id: string): Stroke | null {
+		return pageInk(this.doc, page).strokes.find((s) => s.id === id) ?? null;
+	}
+
+	private openEditor(page: number, id: string, compact: boolean): void {
+		this.closeEditor();
+		this.hideSelectionPopover();
+		const mark = this.findMark(page, id);
+		if (!mark) return;
+		this.editBefore = mark;
+		this.editor = new MarkEditor(
+			this.uiEl,
+			mark,
+			page,
+			{
+				change: (patch) => this.changeMark(page, id, patch),
+				copyText: () => void this.copy(this.findMark(page, id)?.text ?? ""),
+				copyQuote: () => void this.copy(this.quoteWithLink(this.findMark(page, id)?.text ?? "", page)),
+				remove: () => this.deleteMark(page, id),
+			},
+			compact,
+		);
+		this.entryFor(page)?.layer?.setEmphasis(id);
+		this.repositionFloating();
+		this.refreshPanel();
+	}
+
+	private closeEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		ed.destroy();
+		this.editor = null;
+		const page = ed.pageNumber;
+		const after = this.findMark(page, ed.markId);
+		const before = this.editBefore;
+		this.editBefore = null;
+		if (before && after && versionOf(after) !== versionOf(before)) {
+			this.history.record(page, { kind: "update", before, after });
+			this.updateToolbar();
+		}
+		this.entryFor(page)?.layer?.setEmphasis(null);
+		this.hideSideCard();
+		this.refreshPanel();
+	}
+
+	private changeMark(page: number, id: string, patch: MarkPatch): void {
+		const mark = this.findMark(page, id);
+		if (!mark || !this.canEdit()) return;
+		const next: Stroke = { ...mark, ...patch };
+		if (!next.note) delete next.note;
+		if (!next.sideNote) delete next.sideNote;
+		if (next.style === "highlight") delete next.style;
+		delete next.opacity;
+		const r = replaceStroke(pageInk(this.doc, page), next);
+		if (!r.stored) return;
+		this.doc = withPageInk(this.doc, page, r.doc);
+		this.entryFor(page)?.layer?.setInk(r.doc);
+		this.markDirty();
+		if (patch.color) this.toolbar.rememberMarkColor(patch.color);
+		if (patch.style) this.toolbar.rememberMarkStyle(patch.style);
+		this.editor?.update(r.stored);
+		this.repositionFloating();
+		this.refreshPanel();
+	}
+
+	private deleteMark(page: number, id: string): void {
+		const mark = this.findMark(page, id);
+		this.editBefore = null;
+		this.closeEditor();
+		if (!mark) return;
+		this.history.record(page, { kind: "erase", strokes: [mark] });
+		this.applyPageInk(page, eraseStrokes(pageInk(this.doc, page), [id]));
+	}
+
+	private hoverMark(hit: { page: number; mark: Stroke } | null): void {
+		// Only marks that carry notes get a card on hover; plain highlights stay quiet.
+		const key = hit && (hit.mark.note || hit.mark.sideNote) ? { page: hit.page, id: hit.mark.id } : null;
+		this.root.toggleClass("inkwell-over-mark", hit !== null && this.toolbar.tool === "read");
+		if (key?.id === this.hovered?.id) return;
+		this.hovered = key;
+		this.repositionFloating();
+	}
+
+	/** A mark's first rectangle in window coordinates, if its page has a layer. */
+	private markClientBox(page: number, id: string): DOMRect | null {
+		const layer = this.entryFor(page)?.layer;
+		const box = layer?.markBox(id);
+		if (!layer || !box) return null;
+		const r = layer.canvas.getBoundingClientRect();
+		// markBox is in untransformed CSS pixels; the reader may scale the page live while zooming.
+		const sx = r.width / Math.max(1, layer.canvas.clientWidth);
+		return new DOMRect(r.left + box.x * sx, r.top + box.y * sx, box.w * sx, box.h * sx);
+	}
+
+	/** Re-places the editor and the side card next to their mark (after scroll, zoom or edits). */
+	private repositionFloating(): void {
+		const ui = this.uiEl.getBoundingClientRect();
+		const ed = this.editor;
+		if (ed) {
+			const box = this.markClientBox(ed.pageNumber, ed.markId);
+			if (box) {
+				const below = box.bottom - ui.top + 8;
+				const fits = below + ed.el.offsetHeight < ui.height - 70;
+				ed.placeAt(box.left - ui.left, fits ? below : box.top - ui.top - ed.el.offsetHeight - 8);
+			} else {
+				ed.placeAt(ui.width / 2 - ed.el.offsetWidth / 2, 60);
+			}
+		}
+		const focus = ed ? { page: ed.pageNumber, id: ed.markId } : this.hovered;
+		if (focus) this.showSideCard(focus.page, focus.id, ui);
+		else this.hideSideCard();
+	}
+
+	/**
+	 * Shows the side card in the margin beside the page, linked to the mark. It is
+	 * never placed over the page: with no room in the margin it is simply not shown.
+	 */
+	private showSideCard(page: number, id: string, ui: DOMRect): void {
+		const mark = this.findMark(page, id);
+		const e = this.entryFor(page);
+		const box = this.markClientBox(page, id);
+		const sc = this.scroller();
+		if (!mark || !e || !box || !sc) {
+			this.hideSideCard();
+			return;
+		}
+		const paper = (e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR) ?? e.pageEl).getBoundingClientRect();
+		const view = sc.getBoundingClientRect();
+		const roomRight = view.right - paper.right - 24;
+		const roomLeft = paper.left - view.left - 24;
+		const side = roomRight >= SIDE_CARD_MIN_ROOM ? "right" : roomLeft >= SIDE_CARD_MIN_ROOM ? "left" : null;
+		if (!side) {
+			this.hideSideCard();
+			return;
+		}
+		if (!this.sideCard) {
+			this.connector = this.uiEl.createDiv({ cls: "inkwell-side-connector" });
+			this.sideCard = this.uiEl.createDiv({ cls: "inkwell-side-card" });
+			this.sideCard.addEventListener("click", () => {
+				const target = this.hovered;
+				if (target && !this.editor) this.openEditor(target.page, target.id, false);
+			});
+		}
+		const card = this.sideCard;
+		fillSideCard(card, page, mark, this.editor !== null);
+		const width = Math.min(240, side === "right" ? roomRight : roomLeft);
+		card.style.width = `${width}px`;
+		const left = side === "right" ? paper.right + 12 - ui.left : paper.left - 12 - width - ui.left;
+		const top = Math.max(8, Math.min(box.top - ui.top - 4, ui.height - card.offsetHeight - 70));
+		card.style.left = `${left}px`;
+		card.style.top = `${top}px`;
+
+		const line = this.connector;
+		if (line) {
+			line.style.setProperty("--inkwell-swatch", mark.color);
+			const startX = side === "right" ? left : left + width;
+			const startY = top + 14;
+			const endX = (side === "right" ? box.right : box.left) - ui.left;
+			const endY = box.top + box.height / 2 - ui.top;
+			const dx = endX - startX;
+			const dy = endY - startY;
+			line.style.left = `${startX}px`;
+			line.style.top = `${startY}px`;
+			line.style.width = `${Math.hypot(dx, dy)}px`;
+			line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+		}
+	}
+
+	private hideSideCard(): void {
+		this.sideCard?.remove();
+		this.connector?.remove();
+		this.sideCard = null;
+		this.connector = null;
+	}
+
+	private toggleMarkList(): void {
+		if (this.panel) {
+			this.panel.destroy();
+			this.panel = null;
+			this.toolbar.setButtonActive("marks", false);
+			return;
+		}
+		this.panel = new MarkListPanel(
+			this.uiEl,
+			{
+				open: (entry) => this.revealMark(entry.page, entry.mark.id),
+				close: () => this.toggleMarkList(),
+			},
+			(entries, query) => filterMarks(entries, query, markStyleLabel),
+		);
+		this.toolbar.setButtonActive("marks", true);
+		this.refreshPanel();
+	}
+
+	private refreshPanel(): void {
+		this.panel?.setEntries(listMarks(this.doc), this.editor?.markId ?? null);
+	}
+
+	/** Scrolls the reader to a mark and opens its editor. */
+	private revealMark(page: number, id: string): void {
+		const e = this.entryFor(page);
+		if (!e) return;
+		e.pageEl.scrollIntoView({ block: "center" });
+		let tries = 0;
+		const tryOpen = () => {
+			const layer = this.entryFor(page)?.layer;
+			if (layer || tries++ > 20) {
+				const box = this.markClientBox(page, id);
+				const sc = this.scroller();
+				if (box && sc) {
+					const view = sc.getBoundingClientRect();
+					sc.scrollTop += box.top - (view.top + view.height / 3);
+				}
+				this.openEditor(page, id, false);
+			} else this.win.requestAnimationFrame(tryOpen);
+		};
+		this.win.requestAnimationFrame(tryOpen);
+	}
+
+	/** "> quoted text" followed by a link that opens the PDF at this page. */
+	private quoteWithLink(text: string, page: number): string {
+		const quote = text
+			.split("\n")
+			.map((line) => `> ${line}`)
+			.join("\n");
+		const link = this.host.app.fileManager.generateMarkdownLink(
+			this.file,
+			"",
+			`#page=${page}`,
+			t("pageLinkAlias", { name: this.file.basename, page }),
+		);
+		return `${quote}\n>\n> ${link}`;
+	}
+
+	private async copy(text: string): Promise<void> {
+		try {
+			await navigator.clipboard.writeText(text);
+			new Notice(t("copied"));
+		} catch (e) {
+			new Notice(t("copyFailed", { reason: (e as Error).message }));
+		}
+	}
+
+	// ----- Editing -----
+
+	private updateToolbar(): void {
+		const e = [...this.entries.values()].find((x) => x.layer);
+		this.toolbar.update({
+			canUndo: this.history.canUndo(),
+			canRedo: this.history.canRedo(),
+			previewScale: e?.layer?.previewScale,
+		});
+	}
+
+	private applyPageInk(n: number, ink: PageInk): void {
+		this.doc = withPageInk(this.doc, n, ink);
+		const e = this.entryFor(n);
+		if (e?.layer) e.layer.setInk(ink);
+		else e?.pageEl.scrollIntoView({ block: "center" });
+		this.markDirty();
+		this.refreshPanel();
+	}
+
+	private undo(): void {
+		if (!this.canEdit()) return;
+		this.closeEditor();
+		const step = this.history.undo((n) => pageInk(this.doc, n));
+		if (step) this.applyPageInk(step.page, step.ink);
+	}
+
+	private redo(): void {
+		if (!this.canEdit()) return;
+		this.closeEditor();
+		const step = this.history.redo((n) => pageInk(this.doc, n));
+		if (step) this.applyPageInk(step.page, step.ink);
+	}
+
+	private clearCurrentPage(): void {
+		if (!this.canEdit()) return;
+		this.closeEditor();
+		const n = this.currentPage();
+		const ink = pageInk(this.doc, n);
+		if (ink.strokes.length === 0) return;
+		const all = [...ink.strokes];
+		this.history.record(n, { kind: "erase", strokes: all });
+		this.applyPageInk(
+			n,
+			eraseStrokes(
+				ink,
+				all.map((s) => s.id),
+			),
+		);
+	}
+
+	// ----- Saving and sync -----
+
+	private markDirty(): void {
+		this.dirty = true;
+		this.updateToolbar();
+		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
+		this.saveTimer = window.setTimeout(() => {
+			this.saveTimer = null;
+			void this.save();
+		}, SAVE_DELAY_MS);
+	}
+
+	private async save(): Promise<void> {
+		if (this.saving || !this.dirty || this.blockedByError) return;
+		this.saving = true;
+		this.dirty = false;
+		let failed = false;
+		const path = this.path;
+		try {
+			const merged = await this.host.pdfStore.save(path, this.doc);
+			if (path === this.path) this.adopt(mergePdfDocs(this.doc, merged));
+		} catch (e) {
+			this.dirty = true;
+			failed = true;
+			if (e instanceof InkFormatError) {
+				this.blockedByError = true;
+				try {
+					const copy = await this.host.pdfStore.writeRecovery(path, this.doc);
+					new Notice(t("recoveryNotice", { path, copy }));
+				} catch (e2) {
+					new Notice(t("recoveryFailed", { reason: (e2 as Error).message }));
+				}
+			} else {
+				new Notice(t("saveFailedNotice", { path, reason: (e as Error).message }));
+			}
+		} finally {
+			this.saving = false;
+		}
+		if (this.dirty && !failed && this.saveTimer === null) this.markDirty();
+	}
+
+	/** Takes over a merged document and repaints pages whose ink changed. */
+	private adopt(next: PdfInkDoc): void {
+		if (samePdfContent(next, this.doc)) return;
+		const before = this.doc;
+		this.doc = next;
+		for (const e of this.entries.values()) {
+			if (!e.layer) continue;
+			const b = pageInk(next, e.n);
+			if (!sameInk(pageInk(before, e.n), b)) e.layer.setInk(b);
+		}
+		const ed = this.editor;
+		if (ed) {
+			const mark = this.findMark(ed.pageNumber, ed.markId);
+			if (mark) ed.update(mark);
+			else {
+				this.editBefore = null;
+				this.closeEditor();
+			}
+		}
+		this.refreshPanel();
+	}
+
+	/** Called by the plugin when the ink file changed on disk (sync, another pane, or our own save). */
+	async onExternalChange(): Promise<void> {
+		let disk: PdfInkDoc | null;
+		try {
+			disk = await this.host.pdfStore.load(this.path);
+		} catch {
+			return; // Possibly a partial sync; the next save reports it if it persists.
+		}
+		if (!disk) return;
+		if (this.blockedByError) {
+			this.blockedByError = false;
+			this.loaded = this.pdf !== null;
+		}
+		const merged = mergePdfDocs(this.doc, disk);
+		if (!samePdfContent(merged, disk)) this.markDirty();
+		this.adopt(merged);
+	}
+
+	/** Called by the plugin when this PDF was renamed or moved. */
+	async handlePdfRenamed(file: TFile): Promise<void> {
+		if (this.dirty) await this.save();
+		this.host.detachView(this);
+		this.file = file;
+		this.path = pdfInkPath(this.host.settings.folder, file.path);
+		this.doc = { ...this.doc, pdf: file.path };
+		this.host.attachView(this);
+	}
+}
+
+function elementOf(node: Node | null): Element | null {
+	if (!node) return null;
+	return node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+}

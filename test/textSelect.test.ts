@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { caretAt, multiplyTransform, roundRects, selectBetween, TextBox, textBoxes } from "../src/textSelect";
+import {
+	caretAt,
+	multiplyTransform,
+	roundRects,
+	selectBetween,
+	selectionToPageRects,
+	TextBox,
+	textBoxes,
+} from "../src/textSelect";
 
 // A US-letter page: PDF.js scale-1 viewport flips y.
 const PAGE_H = 792;
@@ -37,6 +45,40 @@ describe("textBoxes", () => {
 
 	it("multiplies transforms like PDF.js", () => {
 		expect(multiplyTransform([2, 0, 0, 2, 10, 20], [1, 0, 0, 1, 3, 4])).toEqual([2, 0, 0, 2, 16, 28]);
+	});
+});
+
+describe("selectionToPageRects", () => {
+	// A page 612 x 792 points shown at 2 CSS px per point, 100 px from the window's left/top.
+	const paper = { left: 100, top: 100, width: 1224, height: 1584 };
+
+	it("converts to page points and merges pieces of one line", () => {
+		const rects = selectionToPageRects(
+			[
+				{ left: 300, top: 200, width: 100, height: 24 },
+				{ left: 400, top: 201, width: 60, height: 23 }, // same line, next span
+				{ left: 140, top: 240, width: 200, height: 24 }, // next line
+			],
+			paper,
+			612,
+			792,
+		);
+		expect(roundRects(rects)).toEqual([100, 50, 80, 12, 20, 70, 100, 12]);
+	});
+
+	it("clips to the page and drops empty or outside rectangles", () => {
+		const rects = selectionToPageRects(
+			[
+				{ left: 0, top: 200, width: 200, height: 24 }, // starts left of the page
+				{ left: 2000, top: 200, width: 50, height: 24 }, // outside
+				{ left: 300, top: 300, width: 0.2, height: 24 }, // empty
+			],
+			paper,
+			612,
+			792,
+		);
+		expect(roundRects(rects)).toEqual([0, 50, 50, 12]);
+		expect(selectionToPageRects([{ left: 1, top: 1, width: 5, height: 5 }], { ...paper, width: 0 }, 612, 792)).toEqual([]);
 	});
 });
 

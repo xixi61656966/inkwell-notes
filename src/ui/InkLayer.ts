@@ -69,6 +69,8 @@ export class InkLayer extends Component {
 	private scale = 1;
 	private dpr = 1;
 	private cssWidth = 0;
+	/** Fluid layers fill their parent (CSS 100%) instead of setting a pixel size. */
+	private fluid = false;
 
 	private readonly active = new Map<number, ActivePointer>();
 	private drawing: {
@@ -151,6 +153,27 @@ export class InkLayer extends Component {
 		this.present();
 	}
 
+	/**
+	 * Makes the canvas always fill its parent with CSS percentages. Used inside
+	 * Obsidian's PDF reader, whose pages are resized and transformed live while
+	 * zooming; `layout` then only sets the bitmap resolution.
+	 */
+	setFluid(fluid: boolean): void {
+		this.fluid = fluid;
+		if (fluid) {
+			this.canvas.style.width = "100%";
+			this.canvas.style.height = "100%";
+		}
+	}
+
+	/** Converts a window point to this layer's logical coordinates. */
+	clientToLogical(clientX: number, clientY: number): { x: number; y: number } {
+		const rect = this.canvas.getBoundingClientRect();
+		const sx = rect.width > 0 ? this.logicalWidth / rect.width : 1;
+		const sy = rect.height > 0 ? this.logicalHeight / rect.height : sx;
+		return { x: (clientX - rect.left) * sx, y: (clientY - rect.top) * sy };
+	}
+
 	/** Changes the logical size; call `layout` afterwards to apply it. */
 	setLogicalSize(width: number, height: number): void {
 		this.logicalWidth = width;
@@ -209,8 +232,10 @@ export class InkLayer extends Component {
 		this.scale = cssWidth / this.logicalWidth;
 		this.dpr = window.devicePixelRatio || 1;
 		const cssHeight = this.logicalHeight * this.scale;
-		this.canvas.style.width = `${cssWidth}px`;
-		this.canvas.style.height = `${cssHeight}px`;
+		if (!this.fluid) {
+			this.canvas.style.width = `${cssWidth}px`;
+			this.canvas.style.height = `${cssHeight}px`;
+		}
 		const w = Math.max(1, Math.round(cssWidth * this.dpr));
 		const h = Math.max(1, Math.round(cssHeight * this.dpr));
 		for (const c of [this.canvas, this.base]) {
@@ -276,15 +301,12 @@ export class InkLayer extends Component {
 		if (this.emphasis) {
 			const s = this.ink.strokes.find((m) => m.id === this.emphasis);
 			if (s?.rects) {
+				// A quiet sign of which mark the editor is working on: a faint wash on top.
 				this.applyTransform(ctx);
-				const pad = 2 / (this.scale || 1);
 				ctx.save();
-				ctx.strokeStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
-				ctx.lineWidth = 1.5 / (this.scale || 1);
-				ctx.setLineDash([4 / (this.scale || 1), 3 / (this.scale || 1)]);
-				for (let i = 0; i + 3 < s.rects.length; i += 4) {
-					ctx.strokeRect(s.rects[i] - pad, s.rects[i + 1] - pad, s.rects[i + 2] + 2 * pad, s.rects[i + 3] + 2 * pad);
-				}
+				ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
+				ctx.globalAlpha = 0.12;
+				ctx.fill(rectsPath(s.rects));
 				ctx.restore();
 			}
 		}
@@ -319,13 +341,11 @@ export class InkLayer extends Component {
 	// ----- Pointer input -----
 
 	private toLogical(e: PointerEvent): { x: number; y: number } {
-		const rect = this.canvas.getBoundingClientRect();
-		const s = rect.width > 0 ? this.logicalWidth / rect.width : 1;
-		return { x: (e.clientX - rect.left) * s, y: (e.clientY - rect.top) * s };
+		return this.clientToLogical(e.clientX, e.clientY);
 	}
 
 	private onPointerDown(e: PointerEvent): void {
-		if (!this.host.canEdit()) return;
+		if (!this.host.canEdit() || this.host.toolbar.tool === "read") return;
 		const toolbar = this.host.toolbar;
 		const router = this.host.router;
 		router.mode = this.host.inputMode();

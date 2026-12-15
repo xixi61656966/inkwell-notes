@@ -163,6 +163,44 @@ function addRect(rects: number[], x: number, y: number, w: number, h: number): v
 	rects.push(x, y, w, h);
 }
 
+export interface ClientBox {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/**
+ * Converts the client rectangles of a native text selection (Range.getClientRects)
+ * to page rectangles in logical units, clipped to the page and merged per line.
+ * `paper` is the page's painted box on screen; the page is `pageW` x `pageH` units.
+ */
+export function selectionToPageRects(
+	clientRects: readonly ClientBox[],
+	paper: ClientBox,
+	pageW: number,
+	pageH: number,
+): number[] {
+	if (!(paper.width > 0) || !(paper.height > 0)) return [];
+	const sx = pageW / paper.width;
+	const sy = pageH / paper.height;
+	// Reading order: top to bottom, then left to right (browsers mostly do this already).
+	const sorted = [...clientRects].sort((a, b) =>
+		Math.abs(a.top - b.top) > Math.min(a.height, b.height) * 0.5 ? a.top - b.top : a.left - b.left,
+	);
+	const out: number[] = [];
+	for (const r of sorted) {
+		if (r.width < 0.5 || r.height < 0.5) continue;
+		const left = Math.max(r.left, paper.left);
+		const top = Math.max(r.top, paper.top);
+		const right = Math.min(r.left + r.width, paper.left + paper.width);
+		const bottom = Math.min(r.top + r.height, paper.top + paper.height);
+		if (right <= left || bottom <= top) continue;
+		addRect(out, (left - paper.left) * sx, (top - paper.top) * sy, (right - left) * sx, (bottom - top) * sy);
+	}
+	return out;
+}
+
 /** Rounds rectangle numbers to 2 decimals to keep files small. */
 export function roundRects(rects: readonly number[]): number[] {
 	return rects.map((v) => Math.round(v * 100) / 100);

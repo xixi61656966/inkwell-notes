@@ -19,31 +19,25 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - English and Simplified Chinese interface. By default it follows Obsidian's language; you can pick one in settings.
 - Inkwell never overwrites a canvas file it cannot read. Your ink is written to a `*.recovered-*.json` file next to it instead.
 
-- **PDF annotation**: write on any PDF in your vault with the same tools. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
+- **PDF annotation, right in Obsidian's PDF reader**: write and mark text on any PDF in your vault. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
 
-Planned: exporting a PDF with the ink drawn in, lasso selection, shapes, text.
+Planned: exporting a PDF with the ink drawn in, lasso selection, shapes, text boxes.
 
 ## PDF annotation
 
-Open a PDF in any of these ways:
+Just open a PDF as usual. Inkwell adds a floating toolbar at the bottom of Obsidian's PDF reader; the reader keeps doing everything else (scrolling, zooming, search, links, its own toolbar).
 
-- In Obsidian's own PDF reader, click the **pencil button** at the top right.
-- Right-click (long-press) a PDF in the file explorer and pick **Annotate with Inkwell**.
-- Use the left sidebar pencil menu while a PDF is open.
+- **Read** (the arrow, selected by default) leaves the page alone. Select text with the mouse as usual, and a small menu appears next to it: pick one of the four annotation colors to mark it at once, **Note** to mark it and write a note, or **Copy**.
+- **Pen, highlighter, eraser** write on the page, as on a canvas. Undo and redo work across pages. A finger still scrolls while you write with a stylus.
+- **Text tool**: drag across text with the stylus (or mouse) to mark it — handy on tablets, where native text selection is awkward with a pen.
+- Marks come in seven styles (highlight, underline, dashed, dotted, strikethrough, box, comment); pick the style with the button next to the color.
+- Click or tap a mark to edit it: style, color, the quoted text, a **Note** and a **Side note**, copy the text or a quote with a page link, delete. A whole editing session is one undo step.
+- Marks with notes show a **side card** in the margin when you hover them or edit them — only where the margin has room, never on top of the page.
+- The **list** button shows every annotation in the PDF with search; click one to jump to it.
+- The pencil button in the reader's tab header (or the command **Show or hide Inkwell on this PDF**) hides the toolbar and ink, for plain reading.
+- Ink blends like a real marker on white paper. With Obsidian's themed (dark) PDF pages, ink keeps the theme's colors.
 
-In the Inkwell PDF view:
-
-- Write with the pen, highlighter or eraser, as in a canvas. Undo and redo work across pages.
-- **Text annotations**: pick the text tool and drag across text with the pen, mouse or (if enabled) a finger. The mark follows the lines of text. Choose one of seven styles (highlight, underline, dashed, dotted, strikethrough, box, comment) and a color — four annotation colors are offered first — from the toolbar or right after marking.
-- Tap a mark to open its editor: change style and color, read the quoted text, write a **Note** and a **Side note**, copy the text or a quote with a link back to the page, or delete it. A whole editing session is one undo step.
-- Hovering a mark (or editing it) shows a **side card** in the page margin with the quote and notes, linked to the mark by a thin line.
-- The **list** button opens all annotations of the PDF, sorted by page, with search across text, notes, page numbers and styles. Click one to jump to it.
-- Scanned pages without real text can be marked with the highlighter instead.
-- Ink and highlights blend like real markers, so printed text stays readable. Theme-colored ink is dark on PDF pages even in a dark theme.
-- Zoom with the toolbar buttons or Ctrl/Cmd + mouse wheel (trackpad pinch works too). **Fit width** resets the zoom.
-- The trash button clears only the page in the middle of the screen (two taps, undoable).
-- The book icon in the tab header goes back to Obsidian's PDF reader.
-- Only pages near the screen are kept in memory, so long PDFs stay responsive.
+Inkwell relies on the page structure of Obsidian's PDF reader, which has no public plugin API. A future Obsidian update may require an Inkwell update.
 
 ## Usage
 

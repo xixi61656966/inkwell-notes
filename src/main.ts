@@ -26,8 +26,9 @@ import {
 import { resolveLanguage, setLanguage, t } from "./i18n";
 import { InkCanvasView } from "./InkCanvasView";
 import { createDoc, InkDoc } from "./model";
-import { PDF_VIEW_TYPE, PdfInkView } from "./PdfInkView";
+import { PdfAnnotator } from "./PdfAnnotator";
 import { parsePdfDoc, pdfInkPath, PdfInkDoc, serializePdfDoc } from "./pdfModel";
+import { LEGACY_PDF_VIEW_TYPE, LegacyPdfView } from "./LegacyPdfView";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { canvasCodec, ensureParentFolder, InkStore, pdfCodec } from "./store";
 
@@ -59,6 +60,8 @@ export default class InkwellPlugin extends Plugin {
 	pdfStore!: InkStore<PdfInkDoc>;
 	private readonly views = new Map<string, Set<WatchedView>>();
 	private readonly canvases = new Set<InkCanvasView>();
+	/** Inkwell attached to each open tab of Obsidian's PDF reader. */
+	private readonly annotators = new Map<FileView, PdfAnnotator>();
 	/** Buttons added to note and PDF headers, so they can be removed again. */
 	private readonly headerButtons = new Map<ItemView, HTMLElement>();
 
@@ -76,7 +79,12 @@ export default class InkwellPlugin extends Plugin {
 			ctx.addChild(new InkCanvasView(el, this, normalizePath(file)));
 		});
 
-		this.registerView(PDF_VIEW_TYPE, (leaf) => new PdfInkView(leaf, this));
+		// PDFs are annotated right in Obsidian's own reader.
+		this.app.workspace.onLayoutReady(() => this.syncAnnotators());
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.syncAnnotators()));
+		this.registerEvent(this.app.workspace.on("file-open", () => this.syncAnnotators()));
+		// Tabs saved by an earlier version that had its own PDF view reopen in the reader.
+		this.registerView(LEGACY_PDF_VIEW_TYPE, (leaf) => new LegacyPdfView(leaf));
 
 		// Left sidebar button: a small menu with every action.
 		this.addRibbonIcon(ICON, "Inkwell", (evt) => this.showRibbonMenu(evt));
@@ -98,19 +106,6 @@ export default class InkwellPlugin extends Plugin {
 			}),
 		);
 
-		// Right-click / long-press menu on a PDF in the file explorer or a tab.
-		this.registerEvent(
-			this.app.workspace.on("file-menu", (menu, file) => {
-				if (!isPdf(file)) return;
-				menu.addItem((item) =>
-					item
-						.setTitle(t("annotatePdf"))
-						.setIcon(ICON)
-						.onClick(() => this.openPdf(file)),
-				);
-			}),
-		);
-
 		// Commands stay available for people who prefer the command palette or hotkeys.
 		this.addCommand({
 			id: "insert-canvas",
@@ -123,12 +118,13 @@ export default class InkwellPlugin extends Plugin {
 			callback: () => this.createHandwritingNote(),
 		});
 		this.addCommand({
-			id: "annotate-pdf",
-			name: t("annotatePdf"),
+			id: "toggle-pdf-tools",
+			name: t("togglePdfTools"),
 			checkCallback: (checking) => {
-				const file = this.app.workspace.getActiveFile();
-				if (!isPdf(file)) return false;
-				if (!checking) void this.openPdf(file);
+				const view = this.app.workspace.getActiveViewOfType(FileView);
+				const annotator = view ? this.annotators.get(view) : undefined;
+				if (!annotator) return false;
+				if (!checking) this.togglePdfTools(annotator);
 				return true;
 			},
 		});
@@ -170,11 +166,33 @@ export default class InkwellPlugin extends Plugin {
 		if (view instanceof InkCanvasView) this.canvases.delete(view);
 	}
 
-	private pdfViews(): PdfInkView[] {
-		return this.app.workspace
-			.getLeavesOfType(PDF_VIEW_TYPE)
-			.map((leaf) => leaf.view)
-			.filter((v): v is PdfInkView => v instanceof PdfInkView);
+	/** Attaches Inkwell to every open PDF tab, and detaches it from closed or changed ones. */
+	private syncAnnotators(): void {
+		const open = new Set<FileView>();
+		for (const leaf of this.app.workspace.getLeavesOfType("pdf")) {
+			const view = leaf.view;
+			if (!(view instanceof FileView) || !isPdf(view.file)) continue;
+			open.add(view);
+			const current = this.annotators.get(view);
+			if (current && current.file === view.file) continue;
+			if (current) this.removeChild(current);
+			const annotator = new PdfAnnotator(view, this, view.file);
+			this.annotators.set(view, this.addChild(annotator));
+			if (!this.settings.showPdfTools) annotator.setHidden(true);
+		}
+		for (const [view, annotator] of [...this.annotators]) {
+			if (!open.has(view)) {
+				this.removeChild(annotator);
+				this.annotators.delete(view);
+			}
+		}
+	}
+
+	private togglePdfTools(annotator: PdfAnnotator): void {
+		const hide = !annotator.isHidden();
+		for (const a of this.annotators.values()) a.setHidden(hide);
+		this.settings.showPdfTools = !hide;
+		void this.saveSettings();
 	}
 
 	// ----- UI entry points -----
@@ -198,16 +216,17 @@ export default class InkwellPlugin extends Plugin {
 				.setIcon("file-plus")
 				.onClick(() => this.createHandwritingNote()),
 		);
-		menu.addSeparator();
-		menu.addItem((item) =>
-			item
-				.setTitle(isPdf(active) ? t("ribbonAnnotatePdf", { name: active.basename }) : t("ribbonNoPdf"))
-				.setIcon("file-text")
-				.setDisabled(!isPdf(active))
-				.onClick(() => {
-					if (isPdf(active)) void this.openPdf(active);
-				}),
-		);
+		const pdfView = this.app.workspace.getActiveViewOfType(FileView);
+		const annotator = pdfView ? this.annotators.get(pdfView) : undefined;
+		if (annotator && isPdf(active)) {
+			menu.addSeparator();
+			menu.addItem((item) =>
+				item
+					.setTitle(annotator.isHidden() ? t("showPdfTools") : t("hidePdfTools"))
+					.setIcon("file-text")
+					.onClick(() => this.togglePdfTools(annotator)),
+			);
+		}
 		menu.showAtMouseEvent(evt);
 	}
 
@@ -233,8 +252,10 @@ export default class InkwellPlugin extends Plugin {
 			if (!(view instanceof FileView)) continue;
 			open.add(view);
 			if (this.headerButtons.has(view)) continue;
-			const button = view.addAction(ICON, t("annotatePdf"), () => {
-				if (isPdf(view.file)) void this.openPdf(view.file, leaf);
+			// Shows or hides Inkwell's toolbar and ink in this reader.
+			const button = view.addAction(ICON, t("togglePdfTools"), () => {
+				const annotator = this.annotators.get(view);
+				if (annotator) this.togglePdfTools(annotator);
 			});
 			button.addClass("inkwell-header-button");
 			this.headerButtons.set(view, button);
@@ -254,13 +275,6 @@ export default class InkwellPlugin extends Plugin {
 	}
 
 	// ----- Actions -----
-
-	/** Opens a PDF in Inkwell's PDF view (in `leaf`, or the current tab). */
-	async openPdf(file: TFile, leaf?: WorkspaceLeaf): Promise<void> {
-		const target = leaf ?? this.app.workspace.getLeaf(false);
-		await target.setViewState({ type: PDF_VIEW_TYPE, state: { file: file.path }, active: true });
-		this.app.workspace.revealLeaf(target);
-	}
 
 	/** Moves the ink file along with a renamed or moved PDF. Ink is never deleted. */
 	private async onPdfRenamed(file: TFile, oldPath: string): Promise<void> {
@@ -283,8 +297,8 @@ export default class InkwellPlugin extends Plugin {
 				new Notice(t("pdfInkMoveFailed", { reason: (e as Error).message }));
 			}
 		}
-		for (const view of this.pdfViews()) {
-			if (view.path === from) await view.handlePdfRenamed(file);
+		for (const annotator of this.annotators.values()) {
+			if (annotator.path === from) await annotator.handlePdfRenamed(file);
 		}
 	}
 
@@ -352,7 +366,7 @@ export default class InkwellPlugin extends Plugin {
 		this.removeHeaderButtons();
 		this.refreshHeaderButtons();
 		for (const v of this.canvases) v.refreshPalette();
-		for (const v of this.pdfViews()) v.refreshPalette();
+		for (const a of this.annotators.values()) a.refreshPalette();
 	}
 
 	private applyLanguage(): void {

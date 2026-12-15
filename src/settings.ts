@@ -30,6 +30,8 @@ export interface InkwellSettings {
 	/** Color and style for new PDF text marks. */
 	markColor: string;
 	markStyle: MarkStyle;
+	/** Show Inkwell's toolbar and ink in Obsidian's PDF reader. */
+	showPdfTools: boolean;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -46,6 +48,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	highlighterWidth: 16,
 	markColor: DEFAULT_MARK_COLOR,
 	markStyle: DEFAULT_MARK_STYLE,
+	showPdfTools: true,
 };
 
 function isToolColor(value: unknown): value is string {
@@ -72,6 +75,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (!isHexColor(s.markColor)) s.markColor = DEFAULT_SETTINGS.markColor;
 	else s.markColor = s.markColor.toLowerCase();
 	if (!(MARK_STYLES as readonly string[]).includes(s.markStyle)) s.markStyle = DEFAULT_SETTINGS.markStyle;
+	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
 	return s;
 }
 
