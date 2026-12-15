@@ -1,0 +1,119 @@
+/**
+ * UI strings. Pure module (no Obsidian import) so it can be unit tested.
+ * Placeholders look like {name}; every language must use the same placeholders.
+ */
+
+export type Lang = "en" | "zh";
+export type LanguageSetting = "auto" | Lang;
+
+const en = {
+	pen: "Pen",
+	eraser: "Eraser",
+	themeColor: "Theme color",
+	undo: "Undo",
+	redo: "Redo",
+	extend: "Extend canvas",
+	statusNew: "New canvas — {path} will be created when you write.",
+	loadError: "Cannot read {path}: {reason}. The file was not changed.",
+	recoveryNotice: "Inkwell: {path} is unreadable, so it was left untouched. Your ink was saved to {copy}.",
+	recoveryStatus: "File unreadable; ink saved to {copy}",
+	recoveryFailed: "Inkwell: could not save ink: {reason}",
+	saveFailedNotice: "Inkwell: could not save {path}: {reason}",
+	saveFailedStatus: "Not saved — will retry on next change",
+	blockMissingFile: 'Inkwell: this block needs a line like "file: Inkwell/my-canvas.json".',
+	insertCanvas: "Insert handwriting canvas",
+	newNote: "New handwriting note",
+	ribbonInsertInto: 'Insert handwriting canvas into "{name}"',
+	ribbonNoNote: "Insert handwriting canvas (open a note first)",
+	canvasAddedAtEnd: "Inkwell: canvas added at the end of the note.",
+	createCanvasFailed: "Inkwell: could not create canvas: {reason}",
+	createNoteFailed: "Inkwell: could not create note: {reason}",
+	noteNamePrefix: "Handwriting",
+	setLanguage: "Language",
+	setLanguageDesc: "Language of Inkwell's buttons, menus and messages. Command palette names change after Obsidian restarts.",
+	langAuto: "Follow Obsidian",
+	setFolder: "Canvas folder",
+	setFolderDesc: "Where new handwriting files (.json) are created. Existing canvases are not moved.",
+	setHeaderButton: "Pencil button in note header",
+	setHeaderButtonDesc: "Show a button at the top of each note that inserts a handwriting canvas.",
+	setTouch: "Touch input",
+	setTouchDesc: "With a stylus, let your finger scroll the note while the pen writes.",
+	touchPenOnly: "Pen and mouse draw, finger scrolls",
+	touchAll: "Pen, mouse and finger all draw",
+	setPenWidth: "Pen width",
+	setPenWidthDesc: "Base line width before pressure is applied.",
+	setEraser: "Eraser size",
+	setHeight: "New canvas height",
+	setHeightDesc: "Relative to a canvas width of 1000. You can extend a canvas later.",
+};
+
+export type StringKey = keyof typeof en;
+
+const zh: Record<StringKey, string> = {
+	pen: "笔",
+	eraser: "橡皮擦",
+	themeColor: "主题颜色",
+	undo: "撤销",
+	redo: "重做",
+	extend: "加长画布",
+	statusNew: "新画布：开始书写后会创建 {path}。",
+	loadError: "无法读取 {path}：{reason}。文件没有被修改。",
+	recoveryNotice: "Inkwell：{path} 无法读取，因此没有改动它。你的笔迹已另存到 {copy}。",
+	recoveryStatus: "文件无法读取，笔迹已另存到 {copy}",
+	recoveryFailed: "Inkwell：无法保存笔迹：{reason}",
+	saveFailedNotice: "Inkwell：无法保存 {path}：{reason}",
+	saveFailedStatus: "未保存，下次修改时会重试",
+	blockMissingFile: "Inkwell：这个代码块需要一行类似“file: Inkwell/my-canvas.json”的内容。",
+	insertCanvas: "插入手写画布",
+	newNote: "新建手写笔记",
+	ribbonInsertInto: "在“{name}”中插入手写画布",
+	ribbonNoNote: "插入手写画布（请先打开一篇笔记）",
+	canvasAddedAtEnd: "Inkwell：画布已添加到笔记末尾。",
+	createCanvasFailed: "Inkwell：无法创建画布：{reason}",
+	createNoteFailed: "Inkwell：无法创建笔记：{reason}",
+	noteNamePrefix: "手写笔记",
+	setLanguage: "语言",
+	setLanguageDesc: "Inkwell 的按钮、菜单和提示使用的语言。命令面板里的命令名称在重启 Obsidian 后更新。",
+	langAuto: "跟随 Obsidian",
+	setFolder: "画布文件夹",
+	setFolderDesc: "新建的手写文件（.json）保存在哪里。已有的画布不会被移动。",
+	setHeaderButton: "笔记顶部的铅笔按钮",
+	setHeaderButtonDesc: "在每篇笔记顶部显示一个按钮，用来插入手写画布。",
+	setTouch: "触摸输入",
+	setTouchDesc: "使用手写笔时，可以让笔负责书写、手指负责滚动笔记。",
+	touchPenOnly: "笔和鼠标书写，手指滚动",
+	touchAll: "笔、鼠标和手指都能书写",
+	setPenWidth: "笔的粗细",
+	setPenWidthDesc: "未计入压感时的基础线宽。",
+	setEraser: "橡皮擦大小",
+	setHeight: "新画布高度",
+	setHeightDesc: "以画布宽度 1000 为基准，之后可以随时加长。",
+};
+
+export const STRINGS: Record<Lang, Record<StringKey, string>> = { en, zh };
+
+/** Names shown in the language picker, each in its own language. */
+export const LANGUAGE_NAMES: Record<Lang, string> = { en: "English", zh: "简体中文" };
+
+let current: Lang = "en";
+
+/** Picks the UI language from the setting and Obsidian's language code (e.g. "zh", "zh-TW", "en-GB"). */
+export function resolveLanguage(setting: LanguageSetting, appLanguage: string): Lang {
+	if (setting === "en" || setting === "zh") return setting;
+	return appLanguage.toLowerCase().startsWith("zh") ? "zh" : "en";
+}
+
+export function setLanguage(lang: Lang): void {
+	current = lang;
+}
+
+export function getLanguage(): Lang {
+	return current;
+}
+
+export function t(key: StringKey, vars: Record<string, string | number> = {}): string {
+	const template = STRINGS[current][key] ?? en[key];
+	return template.replace(/\{(\w+)\}/g, (match, name: string) =>
+		Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match,
+	);
+}

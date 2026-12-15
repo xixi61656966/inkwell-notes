@@ -1,4 +1,4 @@
-import { Editor, MarkdownView, Menu, normalizePath, Notice, Plugin, TFile } from "obsidian";
+import { Editor, getLanguage as getAppLanguage, MarkdownView, Menu, moment, normalizePath, Notice, Plugin, TFile } from "obsidian";
 import {
 	appendBlock,
 	blockText,
@@ -13,10 +13,19 @@ import { CanvasHost, InkCanvasView } from "./InkCanvasView";
 import { createDoc } from "./model";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { InkStore } from "./store";
+import { resolveLanguage, setLanguage, t } from "./i18n";
 
 const ICON = "pencil";
-const INSERT_LABEL = "Insert handwriting canvas";
-const NEW_NOTE_LABEL = "New handwriting note";
+
+/** Obsidian's language code. getLanguage() exists from Obsidian 1.8.7; older versions set moment's locale. */
+function appLanguage(): string {
+	try {
+		if (typeof getAppLanguage === "function") return getAppLanguage();
+	} catch {
+		// Fall through to moment.
+	}
+	return moment.locale() || "en";
+}
 
 export default class InkwellPlugin extends Plugin implements CanvasHost {
 	settings!: InkwellSettings;
@@ -34,7 +43,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			if (!file) {
 				el.createDiv({
 					cls: "inkwell-message is-error",
-					text: 'Inkwell: this block needs a line like "file: Inkwell/my-canvas.json".',
+					text: t("blockMissingFile"),
 				});
 				return;
 			}
@@ -54,7 +63,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			this.app.workspace.on("editor-menu", (menu, editor) => {
 				menu.addItem((item) =>
 					item
-						.setTitle(INSERT_LABEL)
+						.setTitle(t("insertCanvas"))
 						.setIcon(ICON)
 						.onClick(() => this.insertAtCursor(editor)),
 				);
@@ -64,12 +73,12 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		// Commands stay available for people who prefer the command palette or hotkeys.
 		this.addCommand({
 			id: "insert-canvas",
-			name: INSERT_LABEL,
+			name: t("insertCanvas"),
 			editorCallback: (editor) => this.insertAtCursor(editor),
 		});
 		this.addCommand({
 			id: "new-handwriting-note",
-			name: NEW_NOTE_LABEL,
+			name: t("newNote"),
 			callback: () => this.createHandwritingNote(),
 		});
 
@@ -109,7 +118,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		const menu = new Menu();
 		menu.addItem((item) =>
 			item
-				.setTitle(view?.file ? `${INSERT_LABEL} into "${view.file.basename}"` : `${INSERT_LABEL} (open a note first)`)
+				.setTitle(view?.file ? t("ribbonInsertInto", { name: view.file.basename }) : t("ribbonNoNote"))
 				.setIcon(ICON)
 				.setDisabled(!view?.file)
 				.onClick(() => {
@@ -118,7 +127,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		);
 		menu.addItem((item) =>
 			item
-				.setTitle(NEW_NOTE_LABEL)
+				.setTitle(t("newNote"))
 				.setIcon("file-plus")
 				.onClick(() => this.createHandwritingNote()),
 		);
@@ -137,7 +146,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			if (!(view instanceof MarkdownView)) continue;
 			open.add(view);
 			if (this.headerButtons.has(view)) continue;
-			const button = view.addAction(ICON, INSERT_LABEL, () => void this.insertIntoView(view));
+			const button = view.addAction(ICON, t("insertCanvas"), () => void this.insertIntoView(view));
 			button.addClass("inkwell-header-button");
 			this.headerButtons.set(view, button);
 		}
@@ -162,7 +171,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			await this.store.create(path, createDoc(this.settings.defaultHeight));
 			return path;
 		} catch (e) {
-			new Notice(`Inkwell: could not create canvas: ${(e as Error).message}`);
+			new Notice(t("createCanvasFailed", { reason: (e as Error).message }));
 			return null;
 		}
 	}
@@ -185,14 +194,14 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		const path = await this.createCanvasFile();
 		if (!path) return;
 		await this.app.vault.process(file, (data) => appendBlock(data, blockText(path)));
-		new Notice("Inkwell: canvas added at the end of the note.");
+		new Notice(t("canvasAddedAtEnd"));
 	}
 
 	private async createHandwritingNote(): Promise<void> {
 		try {
 			const active = this.app.workspace.getActiveFile();
 			const folder = this.app.fileManager.getNewFileParent(active?.path ?? "");
-			const notePath = uniqueNotePath(folder.path, newNoteBaseName(new Date()), (p) =>
+			const notePath = uniqueNotePath(folder.path, newNoteBaseName(new Date(), t("noteNamePrefix")), (p) =>
 				this.app.vault.getAbstractFileByPath(p) !== null,
 			);
 			const canvasPath = await this.createCanvasFile();
@@ -200,7 +209,7 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			const note = await this.app.vault.create(notePath, blockText(canvasPath));
 			await this.app.workspace.getLeaf("tab").openFile(note);
 		} catch (e) {
-			new Notice(`Inkwell: could not create note: ${(e as Error).message}`);
+			new Notice(t("createNoteFailed", { reason: (e as Error).message }));
 		}
 	}
 
@@ -208,10 +217,18 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 
 	async loadSettings(): Promise<void> {
 		this.settings = sanitizeSettings(await this.loadData());
+		this.applyLanguage();
 	}
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		this.applyLanguage();
+		// Re-create header buttons so their tooltip uses the current language.
+		this.removeHeaderButtons();
 		this.refreshHeaderButtons();
+	}
+
+	private applyLanguage(): void {
+		setLanguage(resolveLanguage(this.settings.language, appLanguage()));
 	}
 }

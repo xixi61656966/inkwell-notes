@@ -1,7 +1,10 @@
 import { App, Plugin, PluginSettingTab, Setting } from "obsidian";
+import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
 
 export interface InkwellSettings {
+	/** UI language; "auto" follows Obsidian's language. */
+	language: LanguageSetting;
 	/** Vault folder where new canvas JSON files are created. */
 	folder: string;
 	inputMode: InputMode;
@@ -16,6 +19,7 @@ export interface InkwellSettings {
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
+	language: "auto",
 	folder: "Inkwell",
 	inputMode: "pen-only",
 	defaultHeight: 600,
@@ -26,6 +30,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 
 export function sanitizeSettings(raw: unknown): InkwellSettings {
 	const s = { ...DEFAULT_SETTINGS, ...(typeof raw === "object" && raw !== null ? raw : {}) } as InkwellSettings;
+	if (s.language !== "auto" && s.language !== "en" && s.language !== "zh") s.language = DEFAULT_SETTINGS.language;
 	if (typeof s.folder !== "string") s.folder = DEFAULT_SETTINGS.folder;
 	if (s.inputMode !== "pen-only" && s.inputMode !== "all") s.inputMode = DEFAULT_SETTINGS.inputMode;
 	if (typeof s.defaultHeight !== "number" || !Number.isFinite(s.defaultHeight)) {
@@ -56,8 +61,24 @@ export class InkwellSettingTab extends PluginSettingTab {
 		containerEl.empty();
 
 		new Setting(containerEl)
-			.setName("Canvas folder")
-			.setDesc("Where new handwriting files (.json) are created. Existing canvases are not moved.")
+			.setName(t("setLanguage"))
+			.setDesc(t("setLanguageDesc"))
+			.addDropdown((dd) =>
+				dd
+					.addOption("auto", t("langAuto"))
+					.addOption("en", LANGUAGE_NAMES.en)
+					.addOption("zh", LANGUAGE_NAMES.zh)
+					.setValue(s.language)
+					.onChange(async (value) => {
+						s.language = value === "en" || value === "zh" ? value : "auto";
+						await this.host.saveSettings();
+						this.display(); // Redraw this page in the new language.
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setFolder"))
+			.setDesc(t("setFolderDesc"))
 			.addText((text) =>
 				text
 					.setPlaceholder(DEFAULT_SETTINGS.folder)
@@ -69,8 +90,8 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Pencil button in note header")
-			.setDesc("Show a button at the top of each note that inserts a handwriting canvas.")
+			.setName(t("setHeaderButton"))
+			.setDesc(t("setHeaderButtonDesc"))
 			.addToggle((toggle) =>
 				toggle.setValue(s.showHeaderButton).onChange(async (value) => {
 					s.showHeaderButton = value;
@@ -79,12 +100,12 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Touch input")
-			.setDesc("With a stylus, let your finger scroll the note while the pen writes.")
+			.setName(t("setTouch"))
+			.setDesc(t("setTouchDesc"))
 			.addDropdown((dd) =>
 				dd
-					.addOption("pen-only", "Pen and mouse draw, finger scrolls")
-					.addOption("all", "Pen, mouse and finger all draw")
+					.addOption("pen-only", t("touchPenOnly"))
+					.addOption("all", t("touchAll"))
 					.setValue(s.inputMode)
 					.onChange(async (value) => {
 						s.inputMode = value === "all" ? "all" : "pen-only";
@@ -93,8 +114,8 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Pen width")
-			.setDesc("Base line width before pressure is applied.")
+			.setName(t("setPenWidth"))
+			.setDesc(t("setPenWidthDesc"))
 			.addSlider((slider) =>
 				slider
 					.setLimits(1, 12, 0.5)
@@ -107,7 +128,7 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("Eraser size")
+			.setName(t("setEraser"))
 			.addSlider((slider) =>
 				slider
 					.setLimits(4, 40, 1)
@@ -120,8 +141,8 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		new Setting(containerEl)
-			.setName("New canvas height")
-			.setDesc("Relative to a canvas width of 1000. You can extend a canvas later.")
+			.setName(t("setHeight"))
+			.setDesc(t("setHeightDesc"))
 			.addSlider((slider) =>
 				slider
 					.setLimits(200, 2000, 100)

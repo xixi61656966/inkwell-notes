@@ -13,6 +13,7 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - Pen and finger are told apart: the stylus and the mouse write, a finger scrolls the note. A palm resting on the screen while you write is ignored. You can change this in settings so that fingers also draw.
 - The eraser end or button of a stylus erases.
 - Merge-friendly storage. Each stroke has a unique id, and erased strokes are remembered. When two devices edit the same canvas, each save merges with the file on disk instead of overwriting it.
+- English and Simplified Chinese interface. By default it follows Obsidian's language; you can pick one in settings.
 - Inkwell never overwrites a canvas file it cannot read. Your ink is written to a `*.recovered-*.json` file next to it instead.
 
 Planned: PDF annotation, lasso selection, highlighter, zoom.

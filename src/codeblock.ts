@@ -53,9 +53,9 @@ export function appendBlock(content: string, block: string): string {
 }
 
 /** Name for a new handwriting note, e.g. "Handwriting 2026-12-14 22.15.md". */
-export function newNoteBaseName(date: Date): string {
+export function newNoteBaseName(date: Date, prefix = "Handwriting"): string {
 	return (
-		`Handwriting ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
+		`${prefix} ${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ` +
 		`${pad(date.getHours())}.${pad(date.getMinutes())}`
 	);
 }

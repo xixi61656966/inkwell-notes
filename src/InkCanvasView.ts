@@ -1,6 +1,7 @@
 import { App, MarkdownRenderChild, Notice, setIcon } from "obsidian";
 import { contentBottom, normalizePressure, strokesHitAlong, widthAtPressure } from "./geometry";
 import { addStrokes, eraseStrokes, History } from "./history";
+import { t } from "./i18n";
 import { InputRouter, PointerAction } from "./input";
 import {
 	clampHeight,
@@ -96,13 +97,13 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.rootEl = root;
 		const toolbar = root.createDiv({ cls: "inkwell-toolbar" });
 
-		this.buttons.pen = this.makeButton(toolbar, "pencil", "Pen", () => this.setTool("pen"));
-		this.buttons.eraser = this.makeButton(toolbar, "eraser", "Eraser", () => this.setTool("eraser"));
+		this.buttons.pen = this.makeButton(toolbar, "pencil", t("pen"), () => this.setTool("pen"));
+		this.buttons.eraser = this.makeButton(toolbar, "eraser", t("eraser"), () => this.setTool("eraser"));
 		const swatches = toolbar.createDiv({ cls: "inkwell-swatches" });
 		for (const c of PALETTE) {
 			const b = swatches.createEl("button", {
 				cls: "inkwell-swatch",
-				attr: { "aria-label": c === "auto" ? "Theme color" : c, "data-color": c },
+				attr: { "aria-label": c === "auto" ? t("themeColor") : c, "data-color": c },
 			});
 			if (c !== "auto") b.style.setProperty("--inkwell-swatch", c);
 			this.registerDomEvent(b, "click", () => {
@@ -112,8 +113,8 @@ export class InkCanvasView extends MarkdownRenderChild {
 			this.buttons[`color:${c}`] = b;
 		}
 		toolbar.createDiv({ cls: "inkwell-spacer" });
-		this.buttons.undo = this.makeButton(toolbar, "undo-2", "Undo", () => this.undo());
-		this.buttons.redo = this.makeButton(toolbar, "redo-2", "Redo", () => this.redo());
+		this.buttons.undo = this.makeButton(toolbar, "undo-2", t("undo"), () => this.undo());
+		this.buttons.redo = this.makeButton(toolbar, "redo-2", t("redo"), () => this.redo());
 
 		this.surfaceEl = root.createDiv({ cls: "inkwell-surface" });
 		this.canvas = this.surfaceEl.createEl("canvas", { cls: "inkwell-canvas" });
@@ -123,7 +124,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 
 		const footer = root.createDiv({ cls: "inkwell-footer" });
 		this.statusEl = footer.createSpan({ cls: "inkwell-status" });
-		this.makeButton(footer, "arrow-down-to-line", "Extend canvas", () => this.extend());
+		this.makeButton(footer, "arrow-down-to-line", t("extend"), () => this.extend());
 
 		// Keep the editor from treating taps on the canvas as clicks into the code block.
 		for (const type of ["mousedown", "click", "dblclick"] as const) {
@@ -180,7 +181,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 		try {
 			const disk = await this.host.store.load(this.path);
 			if (disk) this.doc = disk;
-			else this.setStatus(`New canvas — ${this.path} will be created when you write.`);
+			else this.setStatus(t("statusNew", { path: this.path }));
 			this.loaded = true;
 			this.rootEl.removeClass("is-loading");
 		} catch (e) {
@@ -193,7 +194,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.blockedByError = true;
 		this.rootEl.addClass("is-error");
 		const reason = e instanceof Error ? e.message : String(e);
-		this.setStatus(`Cannot read ${this.path}: ${reason}. The file was not changed.`, true);
+		this.setStatus(t("loadError", { path: this.path, reason }), true);
 	}
 
 	/** Called by the plugin when the file changed on disk (sync, another pane, or our own save). */
@@ -264,14 +265,14 @@ export class InkCanvasView extends MarkdownRenderChild {
 				this.blockedByError = true;
 				try {
 					const copy = await this.host.store.writeRecovery(this.path, this.doc);
-					new Notice(`Inkwell: ${this.path} is unreadable, so it was left untouched. Your ink was saved to ${copy}.`);
-					this.setStatus(`File unreadable; ink saved to ${copy}`, true);
+					new Notice(t("recoveryNotice", { path: this.path, copy }));
+					this.setStatus(t("recoveryStatus", { copy }), true);
 				} catch (e2) {
-					new Notice(`Inkwell: could not save ink: ${(e2 as Error).message}`);
+					new Notice(t("recoveryFailed", { reason: (e2 as Error).message }));
 				}
 			} else {
-				new Notice(`Inkwell: could not save ${this.path}: ${(e as Error).message}`);
-				this.setStatus("Not saved — will retry on next change", true);
+				new Notice(t("saveFailedNotice", { path: this.path, reason: (e as Error).message }));
+				this.setStatus(t("saveFailedStatus"), true);
 			}
 		} finally {
 			this.saving = false;
