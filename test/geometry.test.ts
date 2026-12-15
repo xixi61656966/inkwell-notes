@@ -130,6 +130,17 @@ describe("hit testing", () => {
 		expect(strokesHitAlong([line, dot], 200, 200, 210, 210, 3)).toEqual([]);
 	});
 
+	it("hits text highlights by their rectangles", () => {
+		const hl: Stroke = { id: "t", color: "#ff0", width: 0, points: [], createdAt: 0, rects: [10, 10, 100, 12, 10, 30, 50, 12] };
+		expect(strokeHit(hl, 50, 15, 0)).toBe(true); // inside first line
+		expect(strokeHit(hl, 55, 35, 0)).toBe(true); // inside second line
+		expect(strokeHit(hl, 90, 35, 0)).toBe(false); // right of the shorter second line
+		expect(strokeHit(hl, 90, 35, 40)).toBe(true); // reached with a big eraser
+		expect(strokesHitAlong([hl], 0, 0, 200, 0, 2)).toEqual([]);
+		expect(strokesHitAlong([hl], 50, 0, 50, 50, 2)).toEqual(["t"]);
+		expect(contentBottom([hl])).toBe(42);
+	});
+
 	it("reports the lowest point of the content", () => {
 		expect(contentBottom([])).toBe(0);
 		expect(contentBottom([line, dot])).toBe(52);

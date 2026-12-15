@@ -30,6 +30,17 @@ export interface Stroke {
 	createdAt: number;
 	/** 0..1; present only for see-through strokes such as the highlighter. */
 	opacity?: number;
+	/**
+	 * Text highlight on a PDF: flat list of x, y, width, height rectangles (one
+	 * per line). Such a mark has no points; it is drawn as filled rectangles.
+	 */
+	rects?: number[];
+	/** The highlighted text, for copying. */
+	text?: string;
+}
+
+export function isTextHighlight(s: Stroke): boolean {
+	return s.rects !== undefined;
 }
 
 /** The strokes on one surface (a Markdown canvas or one PDF page). */
@@ -102,7 +113,15 @@ export function isStroke(value: unknown): value is Stroke {
 		s.points.length % 3 === 0 &&
 		s.points.every((n) => typeof n === "number" && Number.isFinite(n)) &&
 		typeof s.createdAt === "number" &&
-		(s.opacity === undefined || (typeof s.opacity === "number" && s.opacity >= 0 && s.opacity <= 1))
+		(s.opacity === undefined || (typeof s.opacity === "number" && s.opacity >= 0 && s.opacity <= 1)) &&
+		(s.rects === undefined ||
+			(Array.isArray(s.rects) &&
+				s.rects.length > 0 &&
+				s.rects.length % 4 === 0 &&
+				s.rects.every((n) => typeof n === "number" && Number.isFinite(n)))) &&
+		(s.text === undefined || typeof s.text === "string") &&
+		// A stroke needs points or rectangles to be visible.
+		(s.points.length > 0 || s.rects !== undefined)
 	);
 }
 

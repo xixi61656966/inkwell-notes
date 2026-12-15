@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { caretAt, multiplyTransform, roundRects, selectBetween, TextBox, textBoxes } from "../src/textSelect";
+
+// A US-letter page: PDF.js scale-1 viewport flips y.
+const PAGE_H = 792;
+const VIEWPORT = [1, 0, 0, -1, 0, PAGE_H];
+
+/** A PDF.js-style text item at baseline (x, yFromBottom) with font size `size`. */
+function item(str: string, x: number, yFromBottom: number, size: number, width: number, hasEOL = false) {
+	return { str, transform: [size, 0, 0, size, x, yFromBottom], width, hasEOL };
+}
+
+describe("textBoxes", () => {
+	it("converts PDF text items to top-left boxes", () => {
+		const [b] = textBoxes([item("Hello", 72, 700, 10, 25)], VIEWPORT);
+		expect(b.str).toBe("Hello");
+		expect(b.x).toBe(72);
+		expect(b.w).toBe(25);
+		// Baseline at 792 - 700 = 92; the box spans above and a little below it.
+		expect(b.y).toBeCloseTo(92 - 8.5);
+		expect(b.y + b.h).toBeCloseTo(92 + 2.2);
+	});
+
+	it("skips empty and rotated runs but keeps their line ends", () => {
+		const boxes = textBoxes(
+			[
+				item("A", 0, 700, 10, 6),
+				{ str: "", transform: [10, 0, 0, 10, 0, 0], width: 0, hasEOL: true },
+				{ str: "rot", transform: [0, 10, -10, 0, 50, 50], width: 15 },
+				item("B", 0, 680, 10, 6),
+			],
+			VIEWPORT,
+		);
+		expect(boxes.map((b) => b.str)).toEqual(["A", "B"]);
+		expect(boxes[0].eol).toBe(true);
+	});
+
+	it("multiplies transforms like PDF.js", () => {
+		expect(multiplyTransform([2, 0, 0, 2, 10, 20], [1, 0, 0, 1, 3, 4])).toEqual([2, 0, 0, 2, 16, 28]);
+	});
+});
+
+describe("selection", () => {
+	// Two lines: "Hello world" split into two runs, then "Second line".
+	const boxes: TextBox[] = [
+		{ str: "Hello ", x: 100, y: 100, w: 60, h: 12, eol: false },
+		{ str: "world", x: 160, y: 100, w: 50, h: 12, eol: true },
+		{ str: "Second line", x: 100, y: 120, w: 110, h: 12, eol: true },
+	];
+
+	it("finds the caret on the nearest line", () => {
+		expect(caretAt(boxes, 100, 105)).toEqual({ item: 0, index: 0 });
+		expect(caretAt(boxes, 185, 106)).toEqual({ item: 1, index: 3 }); // after "wor"
+		expect(caretAt(boxes, 500, 125)).toEqual({ item: 2, index: 11 }); // past the end of line 2
+		expect(caretAt([], 0, 0)).toBeNull();
+	});
+
+	it("selects within a line and merges touching runs into one rectangle", () => {
+		const sel = selectBetween(boxes, { item: 0, index: 0 }, { item: 1, index: 5 });
+		expect(sel.text).toBe("Hello world");
+		expect(roundRects(sel.rects)).toEqual([100, 100, 110, 12]);
+	});
+
+	it("selects across lines in either drag direction", () => {
+		const a = { item: 1, index: 0 };
+		const b = { item: 2, index: 6 };
+		const forward = selectBetween(boxes, a, b);
+		const backward = selectBetween(boxes, b, a);
+		expect(forward).toEqual(backward);
+		expect(forward.text).toBe("world\nSecond");
+		expect(forward.rects).toHaveLength(8); // one rectangle per line
+		expect(forward.rects[5]).toBe(120);
+	});
+
+	it("selects nothing for a click without dragging", () => {
+		const c = { item: 0, index: 2 };
+		expect(selectBetween(boxes, c, c)).toEqual({ rects: [], text: "" });
+	});
+});

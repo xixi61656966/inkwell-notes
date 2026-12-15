@@ -1,7 +1,8 @@
 /** Writing tools and their presets. Pure module, unit tested. */
 
 export type DrawTool = "pen" | "highlighter";
-export type Tool = DrawTool | "eraser";
+/** "text" highlights PDF text; it uses the highlighter's color. */
+export type Tool = DrawTool | "text" | "eraser";
 
 /** Width presets in logical units (canvas width 1000), thinnest first. */
 export const WIDTH_PRESETS: Record<DrawTool, readonly number[]> = {

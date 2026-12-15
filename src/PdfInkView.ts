@@ -1,8 +1,10 @@
-import { App, ItemView, loadPdfJs, Notice, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
+import { App, ItemView, loadPdfJs, Menu, Notice, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
 import { addStrokes, eraseStrokes, PagedHistory } from "./history";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
-import { InkFormatError, sameInk, Stroke } from "./model";
+import { InkFormatError, newStrokeId, sameInk, Stroke } from "./model";
+import { Caret, caretAt, RawTextItem, roundRects, selectBetween, TextBox, textBoxes } from "./textSelect";
+import type { Tool } from "./tools";
 import { clampZoom, currentPageIndex, fitScale, stepZoom } from "./pdfLayout";
 import { createPdfDoc, mergePdfDocs, pageInk, pdfInkPath, PdfInkDoc, samePdfContent, withPageInk } from "./pdfModel";
 import type { InkwellSettings } from "./settings";
@@ -29,6 +31,7 @@ const SIDE_PADDING = 16;
 interface PdfViewport {
 	width: number;
 	height: number;
+	transform: number[];
 }
 interface PdfRenderTask {
 	promise: Promise<void>;
@@ -37,6 +40,7 @@ interface PdfRenderTask {
 interface PdfPage {
 	getViewport(params: { scale: number }): PdfViewport;
 	render(params: Record<string, unknown>): PdfRenderTask;
+	getTextContent(): Promise<{ items: RawTextItem[] }>;
 	cleanup?(): void;
 }
 interface PdfDocument {
@@ -58,6 +62,9 @@ interface PageSlot {
 	/** Device pixels per point the bitmap was last rendered at (0 = not rendered). */
 	renderedAt: number;
 	visible: boolean;
+	/** The page's text runs, loaded on first need (kept when the page scrolls away; it is small). */
+	text: TextBox[] | null;
+	textLoading: Promise<void> | null;
 }
 
 /**
@@ -174,6 +181,153 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		this.markDirty();
 	}
 
+	// ----- Text highlights -----
+
+	private selection: { slot: PageSlot; anchor: Caret | null } | null = null;
+
+	onTextSelect(
+		layer: InkLayer,
+		phase: "start" | "move" | "end",
+		x: number,
+		y: number,
+		info: { clientX: number; clientY: number; moved: boolean },
+	): void {
+		const slot = this.layerPage.get(layer);
+		if (!slot) return;
+		const boxes = slot.text;
+		const style = this.toolbar.strokeStyle("highlighter");
+
+		if (phase === "start") {
+			if (!boxes) void this.loadText(slot);
+			this.selection = { slot, anchor: boxes ? caretAt(boxes, x, y) : null };
+			return;
+		}
+		const sel = this.selection;
+		if (!sel || sel.slot !== slot) return;
+		// Text may have finished loading after the drag began.
+		if (!sel.anchor && boxes) sel.anchor = caretAt(boxes, x, y);
+
+		if (phase === "move") {
+			if (!boxes || !sel.anchor) return;
+			const focus = caretAt(boxes, x, y);
+			if (focus) layer.setPreview(selectBetween(boxes, sel.anchor, focus).rects, style.color, style.opacity);
+			return;
+		}
+
+		// phase === "end"
+		this.selection = null;
+		layer.setPreview(null);
+		if (!info.moved) {
+			const hit = layer.highlightAt(x, y);
+			if (hit) this.showHighlightMenu(slot, hit, info.clientX, info.clientY);
+			else if (boxes && boxes.length === 0) new Notice(t("noTextOnPage"));
+			return;
+		}
+		if (!boxes || !sel.anchor) {
+			if (boxes && boxes.length === 0) new Notice(t("noTextOnPage"));
+			return;
+		}
+		const focus = caretAt(boxes, x, y);
+		if (!focus) return;
+		const { rects, text } = selectBetween(boxes, sel.anchor, focus);
+		if (rects.length === 0) return;
+		const mark: Stroke = {
+			id: newStrokeId(),
+			color: style.color,
+			width: 0,
+			points: [],
+			createdAt: Date.now(),
+			rects: roundRects(rects),
+			text,
+		};
+		if (style.opacity !== undefined) mark.opacity = style.opacity;
+		this.onStroke(layer, mark);
+	}
+
+	/** Loads the text runs of a page once (shared by every selection on it). */
+	private loadText(slot: PageSlot): Promise<void> {
+		if (slot.text) return Promise.resolve();
+		if (slot.textLoading) return slot.textLoading;
+		const pdf = this.pdf;
+		if (!pdf) return Promise.resolve();
+		slot.textLoading = (async () => {
+			try {
+				const page = await pdf.getPage(slot.n);
+				const content = await page.getTextContent();
+				if (pdf !== this.pdf) return;
+				slot.text = textBoxes(content.items, page.getViewport({ scale: 1 }).transform);
+			} catch (e) {
+				console.warn("Inkwell: could not read text of page", slot.n, e);
+				slot.text = [];
+			} finally {
+				slot.textLoading = null;
+			}
+		})();
+		return slot.textLoading;
+	}
+
+	private showHighlightMenu(slot: PageSlot, mark: Stroke, clientX: number, clientY: number): void {
+		const menu = new Menu();
+		const text = mark.text ?? "";
+		if (text) {
+			menu.addItem((item) =>
+				item
+					.setTitle(t("copyText"))
+					.setIcon("copy")
+					.onClick(() => void this.copy(text)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t("copyQuote"))
+					.setIcon("quote")
+					.onClick(() => void this.copy(this.quoteWithLink(text, slot.n))),
+			);
+		}
+		menu.addItem((item) =>
+			item
+				.setTitle(t("deleteHighlight"))
+				.setIcon("trash-2")
+				.onClick(() => {
+					const ink = pageInk(this.doc, slot.n);
+					if (!ink.strokes.some((s) => s.id === mark.id)) return;
+					this.history.record(slot.n, { kind: "erase", strokes: [mark] });
+					this.applyPageInk(slot.n, eraseStrokes(ink, [mark.id]));
+				}),
+		);
+		menu.showAtPosition({ x: clientX, y: clientY });
+	}
+
+	/** "> quoted text" followed by a link that opens the PDF at this page. */
+	private quoteWithLink(text: string, page: number): string {
+		const quote = text
+			.split("\n")
+			.map((line) => `> ${line}`)
+			.join("\n");
+		if (!this.file) return quote;
+		const link = this.app.fileManager.generateMarkdownLink(
+			this.file,
+			"",
+			`#page=${page}`,
+			t("pageLinkAlias", { name: this.file.basename, page }),
+		);
+		return `${quote}\n>\n> ${link}`;
+	}
+
+	private async copy(text: string): Promise<void> {
+		try {
+			await navigator.clipboard.writeText(text);
+			new Notice(t("copied"));
+		} catch (e) {
+			new Notice(t("copyFailed", { reason: (e as Error).message }));
+		}
+	}
+
+	private onToolChange(tool: Tool): void {
+		this.contentEl.toggleClass("is-text-tool", tool === "text");
+		// Prepare the text of the pages on screen so the first drag responds at once.
+		if (tool === "text") for (const s of this.slots) if (s.layer) void this.loadText(s);
+	}
+
 	// ----- Lifecycle -----
 
 	async onOpen(): Promise<void> {
@@ -188,6 +342,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			canClear: () => this.canEdit() && pageInk(this.doc, this.currentPage()).strokes.length > 0,
 			clearLabel: t("clearPage"),
 			clearConfirmLabel: t("clearPageConfirm"),
+			textTool: true,
 			extra: [
 				{ id: "zoomOut", icon: "zoom-out", label: t("zoomOut"), onClick: () => this.setZoom(stepZoom(this.zoom, -1)) },
 				{ id: "zoomIn", icon: "zoom-in", label: t("zoomIn"), onClick: () => this.setZoom(stepZoom(this.zoom, 1)) },
@@ -195,6 +350,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			],
 		});
 		this.addChild(this.toolbar);
+		this.toolbar.onToolChange = (tool) => this.onToolChange(tool);
 
 		this.scrollerEl = root.createDiv({ cls: "inkwell-pdf-scroller" });
 		this.pagesEl = this.scrollerEl.createDiv({ cls: "inkwell-pdf-pages" });
@@ -346,6 +502,8 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 				renderTask: null,
 				renderedAt: 0,
 				visible: false,
+				text: null,
+				textLoading: null,
 			};
 		});
 		this.observer = new IntersectionObserver((entries) => this.onIntersect(entries), {
@@ -422,6 +580,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		slot.layer = layer;
 		layer.setInk(pageInk(this.doc, slot.n), false);
 		layer.layout(Math.round(slot.width * this.cssScale()));
+		if (this.toolbar.tool === "text") void this.loadText(slot);
 	}
 
 	/** Frees the page's bitmaps when it is far from view (keeps memory flat on long PDFs). */

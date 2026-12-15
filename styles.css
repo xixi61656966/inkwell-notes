@@ -339,6 +339,8 @@
 	background: #fff;
 	box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 	line-height: 0;
+	/* Pages are white paper in every theme, so "theme color" ink is dark here. */
+	--text-normal: #1e1e1e;
 }
 
 .inkwell-pdf-bitmap,
@@ -352,6 +354,12 @@
 .inkwell-pdf-ink {
 	touch-action: none;
 	cursor: crosshair;
+	/* Like a real highlighter: colors darken the page, printed text stays crisp. */
+	mix-blend-mode: multiply;
+}
+
+.inkwell-pdf-view.is-text-tool .inkwell-pdf-ink {
+	cursor: text;
 }
 
 .inkwell-pdf-pagenum {

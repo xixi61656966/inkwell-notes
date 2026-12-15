@@ -34,6 +34,8 @@ Open a PDF in any of these ways:
 In the Inkwell PDF view:
 
 - Write with the pen, highlighter or eraser, as in a canvas. Undo and redo work across pages.
+- **Highlight text**: pick the text tool and drag across text with the pen, mouse or (if enabled) a finger. The highlight follows the lines of text and uses the highlighter color. Tap a highlight to copy its text, copy it as a quote with a link back to the page (paste it into a note), or delete it. Scanned pages without real text can be marked with the highlighter instead.
+- Ink and highlights blend like real markers, so printed text stays readable. Theme-colored ink is dark on PDF pages even in a dark theme.
 - Zoom with the toolbar buttons or Ctrl/Cmd + mouse wheel (trackpad pinch works too). **Fit width** resets the zoom.
 - The trash button clears only the page in the middle of the screen (two taps, undoable).
 - The book icon in the tab header goes back to Obsidian's PDF reader.

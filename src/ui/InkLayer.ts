@@ -1,5 +1,5 @@
 import { Component } from "obsidian";
-import { InkPoint, normalizePressure, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
+import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
 import { InputRouter, PointerAction } from "../input";
 import { newStrokeId, PageInk, roundPoints, Stroke } from "../model";
 import { AUTO_COLOR } from "../palette";
@@ -21,10 +21,24 @@ export interface InkLayerHost {
 	onEraseEnd(layer: InkLayer, erased: Stroke[]): void;
 	/** Element a finger drag should scroll. */
 	scroller(): HTMLElement | null;
+	/**
+	 * Text tool drag (PDF only). `start` and `move` should update the preview with
+	 * `layer.setPreview`; `end` creates the highlight. `moved` is false for a tap.
+	 */
+	onTextSelect?(
+		layer: InkLayer,
+		phase: "start" | "move" | "end",
+		x: number,
+		y: number,
+		info: { clientX: number; clientY: number; moved: boolean },
+	): void;
 }
 
 interface ActivePointer {
-	action: PointerAction;
+	action: PointerAction | "select";
+	startX: number;
+	startY: number;
+	moved: boolean;
 	lastX: number;
 	lastY: number;
 	lastClientX: number;
@@ -62,6 +76,8 @@ export class InkLayer extends Component {
 		constantPressure: boolean;
 	} | null = null;
 	private erased: Stroke[] = [];
+	/** Live text selection shown while dragging with the text tool. */
+	private preview: { rects: number[]; color: string; opacity: number } | null = null;
 
 	constructor(
 		parent: HTMLElement,
@@ -147,6 +163,22 @@ export class InkLayer extends Component {
 		return this.active.size > 0;
 	}
 
+	/** Shows (or clears, with null) the selection rectangles of a text drag. */
+	setPreview(rects: number[] | null, color = "#ffd43b", opacity = 0.35): void {
+		this.preview = rects && rects.length ? { rects, color, opacity } : null;
+		this.schedulePresent();
+	}
+
+	/** The topmost text highlight at (x, y) in logical units, if any. */
+	highlightAt(x: number, y: number): Stroke | null {
+		const strokes = this.ink.strokes;
+		for (let i = strokes.length - 1; i >= 0; i--) {
+			const s = strokes[i];
+			if (s.rects && rectsHit(s.rects, x, y, 1)) return s;
+		}
+		return null;
+	}
+
 	/** Sizes the canvas to `cssWidth` CSS pixels (height follows the logical aspect ratio) and repaints. */
 	layout(cssWidth: number): void {
 		if (cssWidth <= 0) return;
@@ -212,6 +244,13 @@ export class InkLayer extends Component {
 			this.applyTransform(ctx);
 			this.fillStroke(ctx, this.drawing.stroke, false);
 		}
+		if (this.preview) {
+			this.applyTransform(ctx);
+			ctx.fillStyle = this.preview.color === AUTO_COLOR ? this.autoColor : this.preview.color;
+			ctx.globalAlpha = this.preview.opacity;
+			ctx.fill(rectsPath(this.preview.rects));
+			ctx.globalAlpha = 1;
+		}
 	}
 
 	private schedulePresent(): void {
@@ -226,7 +265,7 @@ export class InkLayer extends Component {
 	private fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, cache: boolean): void {
 		let path = cache ? this.pathCache.get(s.id) : undefined;
 		if (!path) {
-			path = outlinePath(strokeOutline(s.points, s.width));
+			path = s.rects ? rectsPath(s.rects) : outlinePath(strokeOutline(s.points, s.width));
 			if (cache) this.pathCache.set(s.id, path);
 		}
 		ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
@@ -248,16 +287,27 @@ export class InkLayer extends Component {
 		const toolbar = this.host.toolbar;
 		const router = this.host.router;
 		router.mode = this.host.inputMode();
-		let action = router.onDown(
+		let action: ActivePointer["action"] = router.onDown(
 			{ pointerType: e.pointerType, button: e.button, buttons: e.buttons, timeStamp: e.timeStamp },
 			toolbar.tool === "eraser" ? "eraser" : "pen",
 		);
 		toolbar.closePopover();
-		// Only one pointer draws or erases at a time.
-		if ((action === "draw" || action === "erase") && (this.drawing || this.erasing())) action = "ignore";
+		// With the text tool, what would draw selects text instead (the pen's eraser end still erases).
+		if (action === "draw" && toolbar.tool === "text") action = this.host.onTextSelect ? "select" : "ignore";
+		// Only one pointer draws, erases or selects at a time.
+		if (action !== "scroll" && action !== "ignore" && this.busyWithOther()) action = "ignore";
 
 		const { x, y } = this.toLogical(e);
-		this.active.set(e.pointerId, { action, lastX: x, lastY: y, lastClientX: e.clientX, lastClientY: e.clientY });
+		this.active.set(e.pointerId, {
+			action,
+			startX: e.clientX,
+			startY: e.clientY,
+			moved: false,
+			lastX: x,
+			lastY: y,
+			lastClientX: e.clientX,
+			lastClientY: e.clientY,
+		});
 		e.preventDefault();
 		if (action === "ignore") return;
 		try {
@@ -266,7 +316,9 @@ export class InkLayer extends Component {
 			// Not fatal: capture can fail for synthetic events.
 		}
 
-		if (action === "draw") {
+		if (action === "select") {
+			this.host.onTextSelect?.(this, "start", x, y, { clientX: e.clientX, clientY: e.clientY, moved: false });
+		} else if (action === "draw") {
 			const kind = toolbar.drawTool;
 			const style = toolbar.strokeStyle(kind);
 			const highlighter = kind === "highlighter";
@@ -288,8 +340,10 @@ export class InkLayer extends Component {
 		}
 	}
 
-	private erasing(): boolean {
-		for (const a of this.active.values()) if (a.action === "erase") return true;
+	/** True if another pointer is already drawing, erasing or selecting. */
+	private busyWithOther(): boolean {
+		if (this.drawing) return true;
+		for (const a of this.active.values()) if (a.action === "erase" || a.action === "select") return true;
 		return false;
 	}
 
@@ -297,6 +351,12 @@ export class InkLayer extends Component {
 		const a = this.active.get(e.pointerId);
 		if (!a) return;
 		e.preventDefault();
+		if (Math.hypot(e.clientX - a.startX, e.clientY - a.startY) > 4) a.moved = true;
+		if (a.action === "select") {
+			const { x, y } = this.toLogical(e);
+			this.host.onTextSelect?.(this, "move", x, y, { clientX: e.clientX, clientY: e.clientY, moved: a.moved });
+			return;
+		}
 		if (a.action === "scroll") {
 			const scroller = this.host.scroller();
 			if (scroller) {
@@ -341,7 +401,12 @@ export class InkLayer extends Component {
 		this.active.delete(e.pointerId);
 		if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
 
-		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
+		if (a.action === "select") {
+			const { x, y } = this.toLogical(e);
+			// A cancelled gesture (e.g. the system took over) only clears the preview.
+			if (e.type === "pointercancel") this.setPreview(null);
+			else this.host.onTextSelect?.(this, "end", x, y, { clientX: e.clientX, clientY: e.clientY, moved: a.moved });
+		} else if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
 			const d = this.drawing;
 			// Smoothing lags slightly behind the pen; finish where the pen actually lifted.
 			if (Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5 * this.widthScale) {
@@ -366,6 +431,17 @@ export class InkLayer extends Component {
 		this.erased.push(...strokes);
 		this.host.onErase(this, strokes);
 	}
+}
+
+/** Rectangles (flat x, y, w, h) as one path, with slightly rounded corners. */
+function rectsPath(rects: readonly number[]): Path2D {
+	const path = new Path2D();
+	for (let i = 0; i + 3 < rects.length; i += 4) {
+		const [x, y, w, h] = [rects[i], rects[i + 1], rects[i + 2], rects[i + 3]];
+		if (typeof path.roundRect === "function") path.roundRect(x, y, w, h, Math.min(h * 0.15, 3));
+		else path.rect(x, y, w, h);
+	}
+	return path;
 }
 
 /** A closed, smoothed path through an outline polygon (quadratic curves between edge midpoints). */

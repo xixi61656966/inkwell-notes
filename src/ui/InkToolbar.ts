@@ -36,6 +36,8 @@ export interface ToolbarActions {
 	clearConfirmLabel?: string;
 	/** Extra buttons in the last group (zoom, full screen, ...). */
 	extra?: ToolbarButton[];
+	/** Show the text-highlight tool (PDF only). */
+	textTool?: boolean;
 }
 
 export interface StrokeStyle {
@@ -100,6 +102,9 @@ export class InkToolbar extends Component {
 		this.buttons.highlighter = this.makeButton(bar, "highlighter", t("highlighter"), () =>
 			this.setTool("highlighter"),
 		);
+		if (this.actions.textTool) {
+			this.buttons.text = this.makeButton(bar, "text-select", t("textHighlight"), () => this.setTool("text"));
+		}
 		this.buttons.eraser = this.makeButton(bar, "eraser", t("eraser"), () => this.setTool("eraser"));
 		bar.createDiv({ cls: "inkwell-sep" });
 
@@ -159,6 +164,7 @@ export class InkToolbar extends Component {
 
 	/** The pen or highlighter whose color and width the toolbar shows. */
 	get drawTool(): DrawTool {
+		if (this.tool === "text") return "highlighter";
 		return this.tool === "eraser" ? this.lastDrawTool : this.tool;
 	}
 
@@ -170,16 +176,21 @@ export class InkToolbar extends Component {
 
 	private setTool(tool: Tool): void {
 		this.tool = tool;
-		if (tool !== "eraser") this.lastDrawTool = tool;
+		if (tool === "pen" || tool === "highlighter") this.lastDrawTool = tool;
 		this.closePopover();
 		this.refresh();
+		this.onToolChange?.(tool);
 	}
+
+	/** Called whenever the tool changes (the PDF view prepares text for the text tool). */
+	onToolChange: ((tool: Tool) => void) | null = null;
 
 	private setToolColor(color: string): void {
 		const tool = this.drawTool;
 		if (tool === "pen") this.host.settings.penColor = color;
 		else this.host.settings.highlighterColor = color;
-		this.tool = tool;
+		// Picking a color while erasing switches back to drawing; the text tool stays.
+		if (this.tool === "eraser") this.tool = tool;
 		this.refresh();
 		void this.host.saveSettings();
 	}
@@ -204,9 +215,11 @@ export class InkToolbar extends Component {
 	/** Re-reads colors and widths from settings (after they change elsewhere). */
 	refresh(): void {
 		if (!this.buttons.pen) return;
-		for (const tool of ["pen", "highlighter", "eraser"] as const) {
-			this.buttons[tool].toggleClass("is-active", this.tool === tool);
+		for (const tool of ["pen", "highlighter", "text", "eraser"] as const) {
+			this.buttons[tool]?.toggleClass("is-active", this.tool === tool);
 		}
+		// Text highlights follow the lines of text, so thickness does not apply.
+		this.buttons.width.disabled = this.tool === "text";
 		const tool = this.drawTool;
 		const { color, width } = this.strokeStyle(tool);
 		const dot = this.buttons.color.querySelector<HTMLElement>(".inkwell-swatch-dot");

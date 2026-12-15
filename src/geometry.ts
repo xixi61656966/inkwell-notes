@@ -52,11 +52,29 @@ export function strokeBounds(stroke: Stroke): Box {
 		if (p[i + 1] < minY) minY = p[i + 1];
 		if (p[i + 1] > maxY) maxY = p[i + 1];
 	}
+	const r = stroke.rects ?? [];
+	for (let i = 0; i + 3 < r.length; i += 4) {
+		minX = Math.min(minX, r[i]);
+		minY = Math.min(minY, r[i + 1]);
+		maxX = Math.max(maxX, r[i] + r[i + 2]);
+		maxY = Math.max(maxY, r[i + 1] + r[i + 3]);
+	}
 	return { minX, minY, maxX, maxY };
 }
 
-/** Whether a circle of `radius` at (x, y) touches the stroke's drawn line. */
+/** Whether a circle of `radius` at (x, y) touches one of a text highlight's rectangles. */
+export function rectsHit(rects: readonly number[], x: number, y: number, radius: number): boolean {
+	for (let i = 0; i + 3 < rects.length; i += 4) {
+		const dx = Math.max(rects[i] - x, 0, x - (rects[i] + rects[i + 2]));
+		const dy = Math.max(rects[i + 1] - y, 0, y - (rects[i + 1] + rects[i + 3]));
+		if (Math.hypot(dx, dy) <= radius) return true;
+	}
+	return false;
+}
+
+/** Whether a circle of `radius` at (x, y) touches the stroke's drawn line (or highlight). */
 export function strokeHit(stroke: Stroke, x: number, y: number, radius: number): boolean {
+	if (stroke.rects) return rectsHit(stroke.rects, x, y, radius);
 	const p = stroke.points;
 	if (p.length === 0) return false;
 	const reach = radius + widthAtPressure(stroke.width, 1) / 2;
