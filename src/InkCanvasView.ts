@@ -1,4 +1,6 @@
-import { App, MarkdownRenderChild, Notice, setIcon } from "obsidian";
+import { App, MarkdownRenderChild, Menu, Notice, setIcon } from "obsidian";
+import { attachmentPath, canvasPng, exportedNotice, writeBinary } from "./exportFiles";
+import { canvasToPdf } from "./pdfExport";
 import { contentBottom } from "./geometry";
 import { addStrokes, applyOp, eraseStrokes, History, Op } from "./history";
 import { t } from "./i18n";
@@ -59,6 +61,8 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		containerEl: HTMLElement,
 		private readonly host: CanvasHost,
 		readonly path: string,
+		/** The note the canvas is embedded in (exports go to its attachment folder). */
+		private readonly sourcePath: string,
 	) {
 		super(containerEl);
 		this.doc = createDoc(host.settings.defaultHeight);
@@ -170,6 +174,12 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		});
 		setIcon(paperBtn, "notebook-text");
 		this.registerDomEvent(paperBtn, "click", () => this.togglePaperPicker(paperBtn));
+		const exportBtn = tools.createEl("button", {
+			cls: "inkwell-button clickable-icon",
+			attr: { "aria-label": t("export") },
+		});
+		setIcon(exportBtn, "share");
+		this.registerDomEvent(exportBtn, "click", (e) => this.showExportMenu(e));
 		const extend = tools.createEl("button", {
 			cls: "inkwell-button clickable-icon",
 			attr: { "aria-label": t("extend") },
@@ -224,6 +234,69 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 	refreshPalette(): void {
 		this.toolbar.closePopover();
 		this.toolbar.refresh();
+	}
+
+	// ----- Export -----
+
+	private showExportMenu(e: MouseEvent): void {
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle(t("exportPng"))
+				.setIcon("image")
+				.onClick(() => void this.exportPng()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t("exportCanvasPdf"))
+				.setIcon("file-down")
+				.onClick(() => void this.exportPdf()),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(t("copyImage"))
+				.setIcon("copy")
+				.onClick(() => void this.copyImage()),
+		);
+		menu.showAtMouseEvent(e);
+	}
+
+	/** File name base for exports: the note's name. */
+	private exportBase(): string {
+		const name = this.sourcePath.split("/").pop() ?? "Inkwell";
+		return `${name.replace(/\.md$/i, "")} - Inkwell`;
+	}
+
+	private async exportPng(): Promise<void> {
+		try {
+			const blob = await canvasPng(this.layer.renderImage(2));
+			const path = await attachmentPath(this.host.app, this.exportBase(), "png", this.sourcePath);
+			const file = await writeBinary(this.host.app, path, new Uint8Array(await blob.arrayBuffer()));
+			exportedNotice(this.host.app, file);
+		} catch (err) {
+			new Notice(t("exportFailed", { reason: (err as Error).message }));
+		}
+	}
+
+	private async exportPdf(): Promise<void> {
+		try {
+			const bytes = await canvasToPdf(this.doc);
+			const path = await attachmentPath(this.host.app, this.exportBase(), "pdf", this.sourcePath);
+			const file = await writeBinary(this.host.app, path, bytes);
+			exportedNotice(this.host.app, file);
+		} catch (err) {
+			new Notice(t("exportFailed", { reason: (err as Error).message }));
+		}
+	}
+
+	private async copyImage(): Promise<void> {
+		try {
+			const blob = await canvasPng(this.layer.renderImage(2));
+			await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+			new Notice(t("copied"));
+		} catch (err) {
+			new Notice(t("copyFailed", { reason: (err as Error).message }));
+		}
 	}
 
 	// ----- Paper -----

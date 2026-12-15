@@ -5,6 +5,8 @@ import { InputRouter } from "./input";
 import { filterMarks, listMarks, MARK_COLORS } from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
 import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
+import { exportedNotice, freePath, writeBinary } from "./exportFiles";
+import { exportPdfWithInk } from "./pdfExport";
 import { openPdfDocument, PdfDocument } from "./pdfjs";
 import {
 	addBlankPage,
@@ -142,6 +144,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 				{ id: "blank", icon: "file-plus-2", label: t("insertBlankPage"), onClick: () => this.insertBlankPage() },
 				{ id: "margins", icon: "frame", label: t("pdfMargins"), onClick: () => this.toggleMargins() },
 				{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() },
+				{ id: "export", icon: "file-down", label: t("exportPdf"), onClick: () => void this.exportPdf() },
 			],
 		});
 		this.addChild(this.toolbar);
@@ -333,6 +336,53 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			}
 		}
 		this.syncBlankPages();
+	}
+
+	// ----- Export -----
+
+	private exporting = false;
+
+	/**
+	 * Writes "<name> (Inkwell).pdf" next to the PDF: a copy with the ink and
+	 * marks drawn in (vector), blank pages inserted, and pages grown to show
+	 * margin ink when margins are on. The original PDF is not touched.
+	 */
+	private async exportPdf(): Promise<void> {
+		const pdf = this.pdf;
+		if (!pdf || this.exporting) return;
+		this.exporting = true;
+		this.toolbar.setButtonDisabled("export", true);
+		const progress = new Notice(t("exporting"), 0);
+		try {
+			const bytes = new Uint8Array(await this.host.app.vault.readBinary(this.file));
+			const out = await exportPdfWithInk(
+				bytes,
+				this.doc,
+				async (n) => {
+					const vp = (await pdf.getPage(n)).getViewport({ scale: 1 });
+					return {
+						width: vp.width,
+						height: vp.height,
+						toPdf: (x, y) => {
+							const p = vp.convertToPdfPoint(x, y);
+							return [p[0], p[1]];
+						},
+					};
+				},
+				{ margins: this.margins },
+			);
+			const folder = this.file.parent?.path ?? "";
+			const path = freePath(this.host.app, folder === "/" ? "" : folder, `${this.file.basename} (Inkwell)`, "pdf");
+			const file = await writeBinary(this.host.app, path, out);
+			progress.hide();
+			exportedNotice(this.host.app, file);
+		} catch (e) {
+			progress.hide();
+			new Notice(t("exportFailed", { reason: (e as Error).message }));
+		} finally {
+			this.exporting = false;
+			this.toolbar.setButtonDisabled("export", false);
+		}
 	}
 
 	// ----- Blank pages -----

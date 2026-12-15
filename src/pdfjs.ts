@@ -6,6 +6,8 @@ export interface PdfViewport {
 	width: number;
 	height: number;
 	transform: number[];
+	/** Viewport (top-left, y down) point to PDF user space. */
+	convertToPdfPoint(x: number, y: number): number[];
 }
 
 export interface PdfPage {

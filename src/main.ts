@@ -76,7 +76,7 @@ export default class InkwellPlugin extends Plugin {
 				el.createDiv({ cls: "inkwell-message is-error", text: t("blockMissingFile") });
 				return;
 			}
-			ctx.addChild(new InkCanvasView(el, this, normalizePath(file)));
+			ctx.addChild(new InkCanvasView(el, this, normalizePath(file), ctx.sourcePath));
 		});
 
 		// PDFs are annotated right in Obsidian's own reader.

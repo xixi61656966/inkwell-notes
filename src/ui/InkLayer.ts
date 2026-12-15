@@ -432,11 +432,36 @@ export class InkLayer extends Component {
 		}
 	}
 
-	/** Paper color and its guides (lines, grid, dots, Cornell margins). */
-	private drawPaper(ctx: CanvasRenderingContext2D, p: Paper): void {
+	/**
+	 * The whole surface as an image, `scale` pixels per logical unit, on its
+	 * paper (white when the paper is transparent). Theme-colored ink is drawn
+	 * dark on light paper and light on dark paper.
+	 */
+	renderImage(scale: number): HTMLCanvasElement {
+		const c = this.canvas.ownerDocument.createElement("canvas");
+		c.width = Math.max(1, Math.round(this.logicalWidth * scale));
+		c.height = Math.max(1, Math.round(this.logicalHeight * scale));
+		const ctx = c.getContext("2d");
+		if (!ctx) return c;
+		ctx.setTransform(scale, 0, 0, scale, -this.originX * scale, -this.originY * scale);
+		const paper = this.paper;
+		const dark = paper ? paperIsDark(paper) === true : false;
+		ctx.fillStyle = paper && paper.color !== "transparent" ? paper.color : "#ffffff";
+		ctx.fillRect(this.originX, this.originY, this.logicalWidth, this.logicalHeight);
+		if (paper) this.drawPaper(ctx, paper, scale);
+		const saved = this.autoColor;
+		this.autoColor = dark ? "#ececec" : "#1e1e1e";
+		const under = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
+		for (const s of this.ink.strokes) if (under(s)) this.fillStroke(ctx, s, false);
+		for (const s of this.ink.strokes) if (!under(s)) this.fillStroke(ctx, s, false);
+		this.autoColor = saved;
+		return c;
+	}
+
+	/** Paper color and its guides (lines, grid, dots, Cornell margins); `k` = pixels per unit. */
+	private drawPaper(ctx: CanvasRenderingContext2D, p: Paper, k = this.scale || 1): void {
 		const w = this.logicalWidth;
 		const h = this.logicalHeight;
-		const k = this.scale || 1;
 		ctx.save();
 		if (p.color !== "transparent") {
 			ctx.fillStyle = p.color;

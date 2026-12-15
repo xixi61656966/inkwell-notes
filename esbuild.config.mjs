@@ -5,6 +5,8 @@ import { builtinModules } from "node:module";
 const banner = `/*
 Inkwell for Obsidian - generated bundle. Source: see the project repository.
 Licensed under the PolyForm Noncommercial License 1.0.0.
+Bundles pdf-lib, @pdf-lib/standard-fonts, @pdf-lib/upng (MIT), pako (MIT and Zlib)
+and tslib (0BSD); see THIRD_PARTY_NOTICES.md in the repository.
 */
 `;
 
