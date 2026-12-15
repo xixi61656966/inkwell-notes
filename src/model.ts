@@ -32,7 +32,13 @@ export interface Stroke {
 	opacity?: number;
 }
 
-export interface InkDoc {
+/** The strokes on one surface (a Markdown canvas or one PDF page). */
+export interface PageInk {
+	strokes: Stroke[];
+	deleted: string[];
+}
+
+export interface InkDoc extends PageInk {
 	format: typeof FORMAT;
 	version: number;
 	width: number;
@@ -42,8 +48,6 @@ export interface InkDoc {
 	 * recent change wins on merge, so a canvas can be made shorter as well as taller.
 	 */
 	heightChangedAt: number;
-	strokes: Stroke[];
-	deleted: string[];
 }
 
 export class InkFormatError extends Error {}
@@ -85,7 +89,7 @@ export function roundPoints(points: number[]): number[] {
 	return points.map((v, i) => (i % 3 === 2 ? Math.round(v * 1000) / 1000 : Math.round(v * 100) / 100));
 }
 
-function isStroke(value: unknown): value is Stroke {
+export function isStroke(value: unknown): value is Stroke {
 	if (typeof value !== "object" || value === null) return false;
 	const s = value as Record<string, unknown>;
 	return (
@@ -166,14 +170,7 @@ export function compareStrokes(a: Stroke, b: Stroke): number {
  * idempotent, so the result does not depend on which device saved first.
  */
 export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
-	const deleted = new Set<string>([...a.deleted, ...b.deleted]);
-	const byId = new Map<string, Stroke>();
-	for (const s of [...a.strokes, ...b.strokes]) {
-		if (deleted.has(s.id)) continue;
-		const existing = byId.get(s.id);
-		// Strokes are immutable; if two differ anyway, keep a deterministic one.
-		if (!existing || JSON.stringify(s) < JSON.stringify(existing)) byId.set(s.id, s);
-	}
+	const ink = mergeInk(a, b);
 	// Height: the most recent change wins; on a tie (e.g. both never changed) the larger one.
 	const h =
 		a.heightChangedAt !== b.heightChangedAt
@@ -189,9 +186,41 @@ export function mergeDocs(a: InkDoc, b: InkDoc): InkDoc {
 		width: LOGICAL_WIDTH,
 		height: clampHeight(h.height),
 		heightChangedAt: h.heightChangedAt,
-		strokes: [...byId.values()].sort(compareStrokes),
-		deleted: [...deleted].sort(),
+		strokes: ink.strokes,
+		deleted: ink.deleted,
 	};
+}
+
+/**
+ * Merges two sets of strokes for the same surface (a canvas or one PDF page):
+ * union of strokes minus the union of tombstones. Commutative, associative, idempotent.
+ */
+export function mergeInk(a: PageInk, b: PageInk): PageInk {
+	const deleted = new Set<string>([...a.deleted, ...b.deleted]);
+	const byId = new Map<string, Stroke>();
+	for (const s of [...a.strokes, ...b.strokes]) {
+		if (deleted.has(s.id)) continue;
+		const existing = byId.get(s.id);
+		// Strokes are immutable; if two differ anyway, keep a deterministic one.
+		if (!existing || JSON.stringify(s) < JSON.stringify(existing)) byId.set(s.id, s);
+	}
+	return { strokes: [...byId.values()].sort(compareStrokes), deleted: [...deleted].sort() };
+}
+
+/** Same strokes (by id, in order) and same tombstones. */
+export function sameInk(a: PageInk, b: PageInk): boolean {
+	if (a.strokes.length !== b.strokes.length || a.deleted.length !== b.deleted.length) return false;
+	for (let i = 0; i < a.strokes.length; i++) if (a.strokes[i].id !== b.strokes[i].id) return false;
+	for (let i = 0; i < a.deleted.length; i++) if (a.deleted[i] !== b.deleted[i]) return false;
+	return true;
+}
+
+/** Keeps the valid strokes and tombstones from untrusted JSON. */
+export function readInk(raw: unknown): PageInk {
+	const obj = typeof raw === "object" && raw !== null ? (raw as Record<string, unknown>) : {};
+	const strokes = Array.isArray(obj.strokes) ? obj.strokes.filter(isStroke) : [];
+	const deleted = Array.isArray(obj.deleted) ? obj.deleted.filter((d): d is string => typeof d === "string") : [];
+	return mergeInk({ strokes: [], deleted: [] }, { strokes, deleted });
 }
 
 /** True when both documents have the same visible content and tombstones. */

@@ -1,0 +1,374 @@
+import { Component, setIcon } from "obsidian";
+import { t } from "../i18n";
+import { AUTO_COLOR, isHexColor } from "../palette";
+import type { InkwellSettings } from "../settings";
+import {
+	DEFAULT_HIGHLIGHTER_COLOR,
+	DrawTool,
+	HIGHLIGHTER_OPACITY,
+	nearestPreset,
+	previewThickness,
+	Tool,
+	WIDTH_PRESETS,
+} from "../tools";
+
+export interface ToolbarHost {
+	settings: InkwellSettings;
+	saveSettings(): Promise<void>;
+}
+
+export interface ToolbarButton {
+	id: string;
+	icon: string;
+	label: string;
+	onClick: () => void;
+}
+
+export interface ToolbarActions {
+	undo(): void;
+	redo(): void;
+	/** Clears ink (after a confirming second tap). Omit to hide the button. */
+	clear?: () => void;
+	/** Whether there is anything to clear. */
+	canClear?: () => boolean;
+	/** Labels for the clear button (default: clear canvas). */
+	clearLabel?: string;
+	clearConfirmLabel?: string;
+	/** Extra buttons in the last group (zoom, full screen, ...). */
+	extra?: ToolbarButton[];
+}
+
+export interface StrokeStyle {
+	color: string;
+	width: number;
+	opacity?: number;
+}
+
+type PopoverKind = "color" | "width";
+
+/**
+ * Floating toolbar:  pen · highlighter · eraser | color · width | undo · redo | [clear] [extras]
+ * It sticks to the top of its scroll container. Tool, color and width live here
+ * and are shared by every ink layer of the owning view.
+ */
+export class InkToolbar extends Component {
+	readonly rowEl: HTMLElement;
+	tool: Tool = "pen";
+	/** The pen or highlighter that was last selected; color and width apply to it. */
+	private lastDrawTool: DrawTool = "pen";
+	private readonly buttons: Record<string, HTMLButtonElement> = {};
+	private popover: { kind: PopoverKind; el: HTMLElement; anchor: HTMLElement } | null = null;
+	private clearArmed: number | null = null;
+	private previewScale = 1;
+	private canUndo = false;
+	private canRedo = false;
+
+	constructor(
+		parent: HTMLElement,
+		private readonly host: ToolbarHost,
+		private readonly actions: ToolbarActions,
+	) {
+		super();
+		this.rowEl = parent.createDiv({ cls: "inkwell-toolbar-row" });
+	}
+
+	onload(): void {
+		this.build();
+		// Tapping anywhere outside an open popover closes it.
+		this.registerDomEvent(
+			this.rowEl.ownerDocument,
+			"pointerdown",
+			(e) => {
+				const p = this.popover;
+				const target = e.target as Node | null;
+				if (!p || !target) return;
+				if (p.el.contains(target) || p.anchor.contains(target)) return;
+				this.closePopover();
+			},
+			{ capture: true },
+		);
+		this.register(() => {
+			if (this.clearArmed !== null) window.clearTimeout(this.clearArmed);
+		});
+		this.refresh();
+	}
+
+	private build(): void {
+		const bar = this.rowEl.createDiv({ cls: "inkwell-toolbar", attr: { role: "toolbar" } });
+
+		this.buttons.pen = this.makeButton(bar, "pencil", t("pen"), () => this.setTool("pen"));
+		this.buttons.highlighter = this.makeButton(bar, "highlighter", t("highlighter"), () =>
+			this.setTool("highlighter"),
+		);
+		this.buttons.eraser = this.makeButton(bar, "eraser", t("eraser"), () => this.setTool("eraser"));
+		bar.createDiv({ cls: "inkwell-sep" });
+
+		const colorBtn = this.makeButton(bar, null, t("color"), () => this.togglePopover("color", colorBtn));
+		colorBtn.addClass("inkwell-color-button");
+		colorBtn.createSpan({ cls: "inkwell-swatch-dot" });
+		this.buttons.color = colorBtn;
+
+		const widthBtn = this.makeButton(bar, null, t("width"), () => this.togglePopover("width", widthBtn));
+		widthBtn.addClass("inkwell-width-button");
+		widthBtn.createSpan({ cls: "inkwell-width-line" });
+		this.buttons.width = widthBtn;
+		bar.createDiv({ cls: "inkwell-sep" });
+
+		this.buttons.undo = this.makeButton(bar, "undo-2", t("undo"), () => this.actions.undo());
+		this.buttons.redo = this.makeButton(bar, "redo-2", t("redo"), () => this.actions.redo());
+
+		const extra = this.actions.extra ?? [];
+		if (this.actions.clear || extra.length) bar.createDiv({ cls: "inkwell-sep" });
+		if (this.actions.clear) {
+			this.buttons.clear = this.makeButton(bar, "trash-2", this.actions.clearLabel ?? t("clear"), () =>
+				this.onClear(),
+			);
+		}
+		for (const b of extra) this.buttons[b.id] = this.makeButton(bar, b.icon, b.label, b.onClick);
+	}
+
+	private makeButton(
+		parent: HTMLElement,
+		icon: string | null,
+		label: string,
+		onClick: () => void,
+	): HTMLButtonElement {
+		const b = parent.createEl("button", { cls: "inkwell-button clickable-icon", attr: { "aria-label": label } });
+		if (icon) setIcon(b, icon);
+		this.registerDomEvent(b, "click", (e) => {
+			e.preventDefault();
+			onClick();
+		});
+		return b;
+	}
+
+	/** Changes an extra button's icon and label (e.g. full screen on/off). */
+	setButton(id: string, icon: string, label: string): void {
+		const b = this.buttons[id];
+		if (!b) return;
+		setIcon(b, icon);
+		b.setAttribute("aria-label", label);
+	}
+
+	setButtonDisabled(id: string, disabled: boolean): void {
+		const b = this.buttons[id];
+		if (b) b.disabled = disabled;
+	}
+
+	// ----- Tool state -----
+
+	/** The pen or highlighter whose color and width the toolbar shows. */
+	get drawTool(): DrawTool {
+		return this.tool === "eraser" ? this.lastDrawTool : this.tool;
+	}
+
+	strokeStyle(tool: DrawTool): StrokeStyle {
+		const s = this.host.settings;
+		if (tool === "pen") return { color: s.penColor, width: s.penWidth };
+		return { color: s.highlighterColor, width: s.highlighterWidth, opacity: HIGHLIGHTER_OPACITY };
+	}
+
+	private setTool(tool: Tool): void {
+		this.tool = tool;
+		if (tool !== "eraser") this.lastDrawTool = tool;
+		this.closePopover();
+		this.refresh();
+	}
+
+	private setToolColor(color: string): void {
+		const tool = this.drawTool;
+		if (tool === "pen") this.host.settings.penColor = color;
+		else this.host.settings.highlighterColor = color;
+		this.tool = tool;
+		this.refresh();
+		void this.host.saveSettings();
+	}
+
+	private setToolWidth(width: number): void {
+		const tool = this.drawTool;
+		if (tool === "pen") this.host.settings.penWidth = width;
+		else this.host.settings.highlighterWidth = width;
+		this.tool = tool;
+		this.refresh();
+		void this.host.saveSettings();
+	}
+
+	/** Updates undo/redo availability and the scale used for the thickness preview. */
+	update(state: { canUndo?: boolean; canRedo?: boolean; previewScale?: number }): void {
+		if (state.canUndo !== undefined) this.canUndo = state.canUndo;
+		if (state.canRedo !== undefined) this.canRedo = state.canRedo;
+		if (state.previewScale !== undefined && state.previewScale > 0) this.previewScale = state.previewScale;
+		this.refresh();
+	}
+
+	/** Re-reads colors and widths from settings (after they change elsewhere). */
+	refresh(): void {
+		if (!this.buttons.pen) return;
+		for (const tool of ["pen", "highlighter", "eraser"] as const) {
+			this.buttons[tool].toggleClass("is-active", this.tool === tool);
+		}
+		const tool = this.drawTool;
+		const { color, width } = this.strokeStyle(tool);
+		const dot = this.buttons.color.querySelector<HTMLElement>(".inkwell-swatch-dot");
+		if (dot) {
+			if (color === AUTO_COLOR) dot.style.removeProperty("--inkwell-swatch");
+			else dot.style.setProperty("--inkwell-swatch", color);
+		}
+		const line = this.buttons.width.querySelector<HTMLElement>(".inkwell-width-line");
+		if (line) {
+			line.style.height = `${previewThickness(width, this.previewScale, 8)}px`;
+			if (color === AUTO_COLOR) line.style.removeProperty("--inkwell-swatch");
+			else line.style.setProperty("--inkwell-swatch", color);
+			line.style.opacity = tool === "highlighter" ? "0.6" : "1";
+		}
+		this.buttons.undo.disabled = !this.canUndo;
+		this.buttons.redo.disabled = !this.canRedo;
+		const clear = this.buttons.clear;
+		if (clear) {
+			const armed = this.clearArmed !== null;
+			clear.toggleClass("is-armed", armed);
+			clear.setAttribute(
+				"aria-label",
+				armed
+					? (this.actions.clearConfirmLabel ?? t("clearConfirm"))
+					: (this.actions.clearLabel ?? t("clear")),
+			);
+		}
+	}
+
+	/** Closes an open popover; returns true if there was one (so Escape can stop there). */
+	handleEscape(): boolean {
+		if (!this.popover) return false;
+		this.closePopover();
+		return true;
+	}
+
+	// ----- Popovers (color and width) -----
+
+	private togglePopover(kind: PopoverKind, anchor: HTMLElement): void {
+		const same = this.popover?.kind === kind;
+		this.closePopover();
+		if (same) return;
+		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${kind}` });
+		if (kind === "color") this.fillColorPopover(el);
+		else this.fillWidthPopover(el);
+		// Center under the button, kept inside the toolbar row.
+		const row = this.rowEl.getBoundingClientRect();
+		const a = anchor.getBoundingClientRect();
+		el.style.top = `${a.bottom - row.top + 6}px`;
+		const left = a.left + a.width / 2 - row.left - el.offsetWidth / 2;
+		el.style.left = `${Math.max(4, Math.min(left, row.width - el.offsetWidth - 4))}px`;
+		this.popover = { kind, el, anchor };
+		anchor.addClass("is-open");
+	}
+
+	closePopover(): void {
+		if (!this.popover) return;
+		this.popover.anchor.removeClass("is-open");
+		this.popover.el.remove();
+		this.popover = null;
+	}
+
+	private fillColorPopover(el: HTMLElement): void {
+		const tool = this.drawTool;
+		const current = this.strokeStyle(tool).color;
+		const palette = this.host.settings.palette;
+		const colors =
+			tool === "highlighter"
+				? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
+				: [AUTO_COLOR, ...palette];
+		const grid = el.createDiv({ cls: "inkwell-swatch-grid" });
+		let matched = false;
+		for (const c of colors) {
+			const b = grid.createEl("button", {
+				cls: "inkwell-swatch",
+				attr: { "aria-label": c === AUTO_COLOR ? t("themeColor") : c },
+			});
+			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
+			if (c !== AUTO_COLOR) dot.style.setProperty("--inkwell-swatch", c);
+			if (c === current) {
+				b.addClass("is-active");
+				matched = true;
+			}
+			b.addEventListener("click", () => {
+				this.setToolColor(c);
+				this.closePopover();
+			});
+		}
+
+		// Any other color, through the system color picker.
+		const custom = grid.createEl("button", {
+			cls: "inkwell-swatch inkwell-swatch-custom",
+			attr: { "aria-label": t("customColor") },
+		});
+		const customDot = custom.createSpan({ cls: "inkwell-swatch-dot" });
+		if (matched) customDot.addClass("is-rainbow");
+		else {
+			custom.addClass("is-active");
+			customDot.style.setProperty("--inkwell-swatch", current);
+		}
+		const input = el.createEl("input", { cls: "inkwell-color-input", type: "color" });
+		input.tabIndex = -1;
+		input.value = isHexColor(current) ? current : "#000000";
+		input.addEventListener("input", () => this.setToolColor(input.value.toLowerCase()));
+		input.addEventListener("change", () => this.closePopover());
+		custom.addEventListener("click", () => {
+			if (typeof input.showPicker === "function") {
+				try {
+					input.showPicker();
+					return;
+				} catch {
+					// Fall back to click() below.
+				}
+			}
+			input.click();
+		});
+	}
+
+	private fillWidthPopover(el: HTMLElement): void {
+		const tool = this.drawTool;
+		const { color, width } = this.strokeStyle(tool);
+		const presets = WIDTH_PRESETS[tool];
+		const active = nearestPreset(tool, width);
+		const shown =
+			color === AUTO_COLOR
+				? getComputedStyle(this.rowEl).getPropertyValue("--text-normal").trim() || "#222"
+				: color;
+		presets.forEach((w, i) => {
+			const b = el.createEl("button", {
+				cls: "inkwell-width-option",
+				attr: { "aria-label": `${t("width")} ${i + 1}` },
+			});
+			if (i === active) b.addClass("is-active");
+			const line = b.createSpan({ cls: "inkwell-width-line" });
+			line.style.height = `${previewThickness(w, this.previewScale, 14)}px`;
+			line.style.setProperty("--inkwell-swatch", shown);
+			if (tool === "highlighter") line.style.opacity = String(HIGHLIGHTER_OPACITY + 0.25);
+			b.addEventListener("click", () => {
+				this.setToolWidth(w);
+				this.closePopover();
+			});
+		});
+	}
+
+	// ----- Clear -----
+
+	/** First tap arms the button (it turns red); a second tap within 3 s clears. Undo restores. */
+	private onClear(): void {
+		const clear = this.actions.clear;
+		if (!clear) return;
+		if (this.clearArmed === null) {
+			if (this.actions.canClear && !this.actions.canClear()) return;
+			this.clearArmed = window.setTimeout(() => {
+				this.clearArmed = null;
+				this.refresh();
+			}, 3000);
+			this.refresh();
+			return;
+		}
+		window.clearTimeout(this.clearArmed);
+		this.clearArmed = null;
+		this.refresh();
+		clear();
+	}
+}

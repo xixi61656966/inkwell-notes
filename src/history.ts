@@ -7,16 +7,16 @@
  * right strokes.
  */
 
-import { compareStrokes, InkDoc, newStrokeId, Stroke } from "./model";
+import { compareStrokes, newStrokeId, PageInk, Stroke } from "./model";
 
 export type Op = { kind: "add"; strokes: Stroke[] } | { kind: "erase"; strokes: Stroke[] };
 
 /** Adds strokes; any stroke whose id is tombstoned gets a fresh id. Returns the strokes actually added. */
-export function addStrokes(
-	doc: InkDoc,
+export function addStrokes<T extends PageInk>(
+	doc: T,
 	strokes: readonly Stroke[],
 	makeId: () => string = () => newStrokeId(),
-): { doc: InkDoc; added: Stroke[] } {
+): { doc: T; added: Stroke[] } {
 	const deleted = new Set(doc.deleted);
 	const present = new Set(doc.strokes.map((s) => s.id));
 	const added: Stroke[] = [];
@@ -33,7 +33,7 @@ export function addStrokes(
 }
 
 /** Removes strokes by id and records tombstones for them. */
-export function eraseStrokes(doc: InkDoc, ids: readonly string[]): InkDoc {
+export function eraseStrokes<T extends PageInk>(doc: T, ids: readonly string[]): T {
 	if (ids.length === 0) return doc;
 	const remove = new Set(ids);
 	const deleted = new Set(doc.deleted);
@@ -66,7 +66,11 @@ export class History {
 		return this.redoStack.length > 0;
 	}
 
-	undo(doc: InkDoc, makeId?: () => string): InkDoc | null {
+	clearRedo(): void {
+		this.redoStack = [];
+	}
+
+	undo<T extends PageInk>(doc: T, makeId?: () => string): T | null {
 		const op = this.undoStack.pop();
 		if (!op) return null;
 		const next = this.applyInverse(doc, op, makeId);
@@ -74,7 +78,7 @@ export class History {
 		return next;
 	}
 
-	redo(doc: InkDoc, makeId?: () => string): InkDoc | null {
+	redo<T extends PageInk>(doc: T, makeId?: () => string): T | null {
 		const op = this.redoStack.pop();
 		if (!op) return null;
 		const next = this.applyForward(doc, op, makeId);
@@ -82,17 +86,80 @@ export class History {
 		return next;
 	}
 
-	private applyForward(doc: InkDoc, op: Op, makeId?: () => string): InkDoc {
+	private applyForward<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
 		if (op.kind === "erase") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;
 		return r.doc;
 	}
 
-	private applyInverse(doc: InkDoc, op: Op, makeId?: () => string): InkDoc {
+	private applyInverse<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
 		if (op.kind === "add") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;
 		return r.doc;
+	}
+}
+
+/**
+ * Undo/redo across several pages (a PDF): one timeline, each step tied to the
+ * page it happened on.
+ */
+export class PagedHistory {
+	private readonly pages = new Map<number, History>();
+	private undoOrder: number[] = [];
+	private redoOrder: number[] = [];
+
+	constructor(private readonly limit = 300) {}
+
+	private historyFor(page: number): History {
+		let h = this.pages.get(page);
+		if (!h) {
+			h = new History(this.limit);
+			this.pages.set(page, h);
+		}
+		return h;
+	}
+
+	record(page: number, op: Op): void {
+		if (op.strokes.length === 0) return;
+		for (const h of this.pages.values()) h.clearRedo();
+		this.redoOrder = [];
+		this.historyFor(page).record(op);
+		this.undoOrder.push(page);
+		if (this.undoOrder.length > this.limit) this.undoOrder.shift();
+	}
+
+	canUndo(): boolean {
+		return this.undoOrder.length > 0;
+	}
+
+	canRedo(): boolean {
+		return this.redoOrder.length > 0;
+	}
+
+	/** Undoes the latest step; returns the page it touched and that page's new ink. */
+	undo(inkOf: (page: number) => PageInk, makeId?: () => string): { page: number; ink: PageInk } | null {
+		while (this.undoOrder.length > 0) {
+			const page = this.undoOrder.pop() as number;
+			const ink = this.historyFor(page).undo(inkOf(page), makeId);
+			if (ink) {
+				this.redoOrder.push(page);
+				return { page, ink };
+			}
+		}
+		return null;
+	}
+
+	redo(inkOf: (page: number) => PageInk, makeId?: () => string): { page: number; ink: PageInk } | null {
+		while (this.redoOrder.length > 0) {
+			const page = this.redoOrder.pop() as number;
+			const ink = this.historyFor(page).redo(inkOf(page), makeId);
+			if (ink) {
+				this.undoOrder.push(page);
+				return { page, ink };
+			}
+		}
+		return null;
 	}
 }

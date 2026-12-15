@@ -1,6 +1,52 @@
 import { describe, expect, it } from "vitest";
-import { addStrokes, eraseStrokes, History } from "../src/history";
-import { createDoc, InkDoc, mergeDocs, Stroke } from "../src/model";
+import { addStrokes, eraseStrokes, History, PagedHistory } from "../src/history";
+import { createDoc, InkDoc, mergeDocs, PageInk, Stroke } from "../src/model";
+
+describe("PagedHistory", () => {
+	function pages(): Map<number, PageInk> {
+		return new Map<number, PageInk>();
+	}
+	const empty: PageInk = { strokes: [], deleted: [] };
+
+	it("undoes and redoes across pages in timeline order", () => {
+		const ink = pages();
+		const h = new PagedHistory();
+		const inkOf = (p: number) => ink.get(p) ?? empty;
+		for (const [page, id] of [
+			[1, "a"],
+			[2, "b"],
+			[1, "c"],
+		] as const) {
+			const r = addStrokes(inkOf(page), [stroke(id)]);
+			ink.set(page, r.doc);
+			h.record(page, { kind: "add", strokes: r.added });
+		}
+		let step = h.undo(inkOf)!;
+		expect(step.page).toBe(1);
+		ink.set(step.page, step.ink);
+		expect(ids(ink.get(1) as InkDoc)).toEqual(["a"]);
+		step = h.undo(inkOf)!;
+		expect(step.page).toBe(2);
+		ink.set(step.page, step.ink);
+		expect(ink.get(2)!.strokes).toEqual([]);
+		step = h.redo(inkOf)!;
+		expect(step.page).toBe(2);
+		ink.set(step.page, step.ink);
+		expect(ink.get(2)!.strokes).toHaveLength(1);
+		expect(h.canRedo()).toBe(true);
+	});
+
+	it("a new edit on any page clears redo everywhere", () => {
+		const h = new PagedHistory();
+		const r = addStrokes(empty, [stroke("a")]);
+		h.record(1, { kind: "add", strokes: r.added });
+		h.undo(() => r.doc);
+		expect(h.canRedo()).toBe(true);
+		h.record(5, { kind: "add", strokes: [stroke("z")] });
+		expect(h.canRedo()).toBe(false);
+		expect(h.redo(() => empty)).toBeNull();
+	});
+});
 
 function stroke(id: string, createdAt = 1): Stroke {
 	return { id, color: "auto", width: 3, points: [0, 0, 0.5], createdAt };

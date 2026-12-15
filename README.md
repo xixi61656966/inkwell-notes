@@ -19,7 +19,25 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - English and Simplified Chinese interface. By default it follows Obsidian's language; you can pick one in settings.
 - Inkwell never overwrites a canvas file it cannot read. Your ink is written to a `*.recovered-*.json` file next to it instead.
 
-Planned: PDF annotation, lasso selection, highlighter, zoom.
+- **PDF annotation**: write on any PDF in your vault with the same tools. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
+
+Planned: exporting a PDF with the ink drawn in, lasso selection, shapes, text.
+
+## PDF annotation
+
+Open a PDF in any of these ways:
+
+- In Obsidian's own PDF reader, click the **pencil button** at the top right.
+- Right-click (long-press) a PDF in the file explorer and pick **Annotate with Inkwell**.
+- Use the left sidebar pencil menu while a PDF is open.
+
+In the Inkwell PDF view:
+
+- Write with the pen, highlighter or eraser, as in a canvas. Undo and redo work across pages.
+- Zoom with the toolbar buttons or Ctrl/Cmd + mouse wheel (trackpad pinch works too). **Fit width** resets the zoom.
+- The trash button clears only the page in the middle of the screen (two taps, undoable).
+- The book icon in the tab header goes back to Obsidian's PDF reader.
+- Only pages near the screen are kept in memory, so long PDFs stay responsive.
 
 ## Usage
 

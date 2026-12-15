@@ -1,0 +1,397 @@
+import { Component } from "obsidian";
+import { InkPoint, normalizePressure, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
+import { InputRouter, PointerAction } from "../input";
+import { newStrokeId, PageInk, roundPoints, Stroke } from "../model";
+import { AUTO_COLOR } from "../palette";
+import type { InkToolbar } from "./InkToolbar";
+
+/** What a layer needs from the view that owns it. */
+export interface InkLayerHost {
+	readonly router: InputRouter;
+	readonly toolbar: InkToolbar;
+	inputMode(): "pen-only" | "all";
+	eraserRadius(): number;
+	/** False while the file is loading or unreadable. */
+	canEdit(): boolean;
+	/** A stroke was finished. The host stores it and calls `layer.acceptStroke`. */
+	onStroke(layer: InkLayer, stroke: Stroke): void;
+	/** The eraser touched these strokes. The host removes them and calls `layer.setInk`. */
+	onErase(layer: InkLayer, strokes: Stroke[]): void;
+	/** An eraser gesture ended; `erased` is everything it removed. */
+	onEraseEnd(layer: InkLayer, erased: Stroke[]): void;
+	/** Element a finger drag should scroll. */
+	scroller(): HTMLElement | null;
+}
+
+interface ActivePointer {
+	action: PointerAction;
+	lastX: number;
+	lastY: number;
+	lastClientX: number;
+	lastClientY: number;
+}
+
+const EMPTY: PageInk = { strokes: [], deleted: [] };
+
+/**
+ * One drawable surface: a canvas showing a set of strokes in its own logical
+ * coordinates (1000 units wide for a Markdown canvas, PDF points for a page).
+ *
+ * Finished strokes are drawn once onto an offscreen "base" canvas; each frame
+ * copies the base and draws only the stroke in progress on top.
+ */
+export class InkLayer extends Component {
+	readonly canvas: HTMLCanvasElement;
+	private readonly ctx: CanvasRenderingContext2D;
+	private readonly base: HTMLCanvasElement;
+	private readonly baseCtx: CanvasRenderingContext2D;
+	private readonly pathCache = new Map<string, Path2D>();
+	private ink: PageInk = EMPTY;
+	private frame: number | null = null;
+	private autoColor = "#222";
+	private scale = 1;
+	private dpr = 1;
+	private cssWidth = 0;
+
+	private readonly active = new Map<number, ActivePointer>();
+	private drawing: {
+		pointerId: number;
+		stroke: Stroke;
+		last: InkPoint;
+		lastRaw: InkPoint;
+		constantPressure: boolean;
+	} | null = null;
+	private erased: Stroke[] = [];
+
+	constructor(
+		parent: HTMLElement,
+		private readonly host: InkLayerHost,
+		private logicalWidth: number,
+		private logicalHeight: number,
+		/** Multiplies tool widths and the eraser size (toolbar sizes assume a 1000-wide surface). */
+		private readonly widthScale = 1,
+		cls = "inkwell-canvas",
+	) {
+		super();
+		this.canvas = parent.createEl("canvas", { cls });
+		this.base = parent.ownerDocument.createElement("canvas");
+		const ctx = this.canvas.getContext("2d");
+		const baseCtx = this.base.getContext("2d");
+		if (!ctx || !baseCtx) throw new Error("Canvas 2D context is not available");
+		this.ctx = ctx;
+		this.baseCtx = baseCtx;
+	}
+
+	onload(): void {
+		const c = this.canvas;
+		for (const type of ["touchstart", "touchmove"] as const) {
+			this.registerDomEvent(c, type, (e) => e.stopPropagation(), { passive: true });
+		}
+		this.registerDomEvent(c, "contextmenu", (e) => e.preventDefault());
+		this.registerDomEvent(c, "pointerdown", (e) => this.onPointerDown(e));
+		this.registerDomEvent(c, "pointermove", (e) => this.onPointerMove(e));
+		this.registerDomEvent(c, "pointerup", (e) => this.onPointerEnd(e));
+		this.registerDomEvent(c, "pointercancel", (e) => this.onPointerEnd(e));
+	}
+
+	onunload(): void {
+		if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+		this.frame = null;
+		// Release bitmap memory right away (matters for long PDFs).
+		this.canvas.width = this.canvas.height = 0;
+		this.base.width = this.base.height = 0;
+		this.canvas.remove();
+	}
+
+	// ----- State from the host -----
+
+	getInk(): PageInk {
+		return this.ink;
+	}
+
+	setInk(ink: PageInk, repaint = true): void {
+		this.ink = ink;
+		if (repaint) this.redraw();
+	}
+
+	/** Stores the result of `onStroke` and paints the new strokes. */
+	acceptStroke(ink: PageInk, added: Stroke[]): void {
+		this.ink = ink;
+		// See-through strokes go underneath the ink, so they need a full repaint.
+		if (added.some((s) => s.opacity !== undefined)) {
+			this.redraw();
+			return;
+		}
+		this.applyTransform(this.baseCtx);
+		for (const s of added) this.fillStroke(this.baseCtx, s, true);
+		this.present();
+	}
+
+	/** Changes the logical size; call `layout` afterwards to apply it. */
+	setLogicalSize(width: number, height: number): void {
+		this.logicalWidth = width;
+		this.logicalHeight = height;
+	}
+
+	/** CSS pixels per logical unit. */
+	get pixelScale(): number {
+		return this.scale;
+	}
+
+	/** CSS pixels per toolbar width unit (for the toolbar's thickness preview). */
+	get previewScale(): number {
+		return this.scale * this.widthScale;
+	}
+
+	isBusy(): boolean {
+		return this.active.size > 0;
+	}
+
+	/** Sizes the canvas to `cssWidth` CSS pixels (height follows the logical aspect ratio) and repaints. */
+	layout(cssWidth: number): void {
+		if (cssWidth <= 0) return;
+		this.cssWidth = cssWidth;
+		this.scale = cssWidth / this.logicalWidth;
+		this.dpr = window.devicePixelRatio || 1;
+		const cssHeight = this.logicalHeight * this.scale;
+		this.canvas.style.width = `${cssWidth}px`;
+		this.canvas.style.height = `${cssHeight}px`;
+		const w = Math.max(1, Math.round(cssWidth * this.dpr));
+		const h = Math.max(1, Math.round(cssHeight * this.dpr));
+		for (const c of [this.canvas, this.base]) {
+			if (c.width !== w) c.width = w;
+			if (c.height !== h) c.height = h;
+		}
+		this.redraw();
+	}
+
+	// ----- Rendering -----
+
+	private readThemeColor(): string {
+		const v = getComputedStyle(this.canvas).getPropertyValue("--text-normal").trim();
+		return v || "#222";
+	}
+
+	private applyTransform(ctx: CanvasRenderingContext2D): void {
+		const k = this.dpr * this.scale;
+		ctx.setTransform(k, 0, 0, k, 0, 0);
+	}
+
+	/** Repaints everything (after load, erase, undo, sync, resize or theme change). */
+	redraw(): void {
+		this.renderBase();
+		this.present();
+	}
+
+	private renderBase(): void {
+		const ctx = this.baseCtx;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, this.base.width, this.base.height);
+		this.applyTransform(ctx);
+		this.autoColor = this.readThemeColor();
+		const live = new Set<string>();
+		// See-through strokes (highlighter) first, so ink stays crisp on top of them.
+		for (const s of this.ink.strokes) {
+			live.add(s.id);
+			if (s.opacity !== undefined) this.fillStroke(ctx, s, true);
+		}
+		for (const s of this.ink.strokes) if (s.opacity === undefined) this.fillStroke(ctx, s, true);
+		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
+	}
+
+	private present(): void {
+		if (this.frame !== null) {
+			window.cancelAnimationFrame(this.frame);
+			this.frame = null;
+		}
+		const ctx = this.ctx;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+		ctx.drawImage(this.base, 0, 0);
+		if (this.drawing) {
+			this.applyTransform(ctx);
+			this.fillStroke(ctx, this.drawing.stroke, false);
+		}
+	}
+
+	private schedulePresent(): void {
+		if (this.frame === null) {
+			this.frame = window.requestAnimationFrame(() => {
+				this.frame = null;
+				this.present();
+			});
+		}
+	}
+
+	private fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, cache: boolean): void {
+		let path = cache ? this.pathCache.get(s.id) : undefined;
+		if (!path) {
+			path = outlinePath(strokeOutline(s.points, s.width));
+			if (cache) this.pathCache.set(s.id, path);
+		}
+		ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
+		ctx.globalAlpha = s.opacity ?? 1;
+		ctx.fill(path);
+		ctx.globalAlpha = 1;
+	}
+
+	// ----- Pointer input -----
+
+	private toLogical(e: PointerEvent): { x: number; y: number } {
+		const rect = this.canvas.getBoundingClientRect();
+		const s = rect.width > 0 ? this.logicalWidth / rect.width : 1;
+		return { x: (e.clientX - rect.left) * s, y: (e.clientY - rect.top) * s };
+	}
+
+	private onPointerDown(e: PointerEvent): void {
+		if (!this.host.canEdit()) return;
+		const toolbar = this.host.toolbar;
+		const router = this.host.router;
+		router.mode = this.host.inputMode();
+		let action = router.onDown(
+			{ pointerType: e.pointerType, button: e.button, buttons: e.buttons, timeStamp: e.timeStamp },
+			toolbar.tool === "eraser" ? "eraser" : "pen",
+		);
+		toolbar.closePopover();
+		// Only one pointer draws or erases at a time.
+		if ((action === "draw" || action === "erase") && (this.drawing || this.erasing())) action = "ignore";
+
+		const { x, y } = this.toLogical(e);
+		this.active.set(e.pointerId, { action, lastX: x, lastY: y, lastClientX: e.clientX, lastClientY: e.clientY });
+		e.preventDefault();
+		if (action === "ignore") return;
+		try {
+			this.canvas.setPointerCapture(e.pointerId);
+		} catch {
+			// Not fatal: capture can fail for synthetic events.
+		}
+
+		if (action === "draw") {
+			const kind = toolbar.drawTool;
+			const style = toolbar.strokeStyle(kind);
+			const highlighter = kind === "highlighter";
+			const p = highlighter ? 0.5 : normalizePressure(e.pointerType, e.pressure);
+			const first: InkPoint = { x, y, p };
+			const stroke: Stroke = {
+				id: newStrokeId(),
+				color: style.color,
+				width: style.width * this.widthScale,
+				points: [x, y, p],
+				createdAt: Date.now(),
+			};
+			if (style.opacity !== undefined) stroke.opacity = style.opacity;
+			this.drawing = { pointerId: e.pointerId, stroke, last: first, lastRaw: first, constantPressure: highlighter };
+			this.schedulePresent();
+		} else if (action === "erase") {
+			this.erased = [];
+			this.eraseAlong(x, y, x, y);
+		}
+	}
+
+	private erasing(): boolean {
+		for (const a of this.active.values()) if (a.action === "erase") return true;
+		return false;
+	}
+
+	private onPointerMove(e: PointerEvent): void {
+		const a = this.active.get(e.pointerId);
+		if (!a) return;
+		e.preventDefault();
+		if (a.action === "scroll") {
+			const scroller = this.host.scroller();
+			if (scroller) {
+				scroller.scrollTop -= e.clientY - a.lastClientY;
+				scroller.scrollLeft -= e.clientX - a.lastClientX;
+			}
+			a.lastClientX = e.clientX;
+			a.lastClientY = e.clientY;
+			return;
+		}
+		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
+			const d = this.drawing;
+			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
+			for (const ev of events.length ? events : [e]) {
+				const { x, y } = this.toLogical(ev);
+				const raw: InkPoint = {
+					x,
+					y,
+					p: d.constantPressure ? 0.5 : normalizePressure(e.pointerType, ev.pressure),
+				};
+				d.lastRaw = raw;
+				const pt = smoothInput(d.last, raw);
+				if (Math.hypot(pt.x - d.last.x, pt.y - d.last.y) < 0.25 * this.widthScale) continue;
+				d.stroke.points.push(pt.x, pt.y, pt.p);
+				d.last = pt;
+			}
+			this.schedulePresent();
+			return;
+		}
+		if (a.action === "erase") {
+			const { x, y } = this.toLogical(e);
+			this.eraseAlong(a.lastX, a.lastY, x, y);
+			a.lastX = x;
+			a.lastY = y;
+		}
+	}
+
+	private onPointerEnd(e: PointerEvent): void {
+		const a = this.active.get(e.pointerId);
+		this.host.router.onUp({ pointerType: e.pointerType, timeStamp: e.timeStamp });
+		if (!a) return;
+		this.active.delete(e.pointerId);
+		if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
+
+		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
+			const d = this.drawing;
+			// Smoothing lags slightly behind the pen; finish where the pen actually lifted.
+			if (Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5 * this.widthScale) {
+				d.stroke.points.push(d.lastRaw.x, d.lastRaw.y, d.last.p);
+			}
+			const stroke = { ...d.stroke, points: roundPoints(d.stroke.points) };
+			this.drawing = null;
+			this.host.onStroke(this, stroke);
+		} else if (a.action === "erase") {
+			const erased = this.erased;
+			this.erased = [];
+			if (erased.length) this.host.onEraseEnd(this, erased);
+		}
+	}
+
+	private eraseAlong(x0: number, y0: number, x1: number, y1: number): void {
+		const radius = this.host.eraserRadius() * this.widthScale;
+		const ids = strokesHitAlong(this.ink.strokes, x0, y0, x1, y1, radius);
+		if (ids.length === 0) return;
+		const hit = new Set(ids);
+		const strokes = this.ink.strokes.filter((s) => hit.has(s.id));
+		this.erased.push(...strokes);
+		this.host.onErase(this, strokes);
+	}
+}
+
+/** A closed, smoothed path through an outline polygon (quadratic curves between edge midpoints). */
+function outlinePath(outline: number[]): Path2D {
+	const path = new Path2D();
+	const m = outline.length / 2;
+	if (m < 3) return path;
+	const px = (i: number) => outline[2 * (i % m)];
+	const py = (i: number) => outline[2 * (i % m) + 1];
+	path.moveTo((px(m - 1) + px(0)) / 2, (py(m - 1) + py(0)) / 2);
+	for (let i = 0; i < m; i++) {
+		path.quadraticCurveTo(px(i), py(i), (px(i) + px(i + 1)) / 2, (py(i) + py(i + 1)) / 2);
+	}
+	path.closePath();
+	return path;
+}
+
+/** Nearest ancestor that scrolls vertically (for example the note's scroll container). */
+export function findScroller(el: HTMLElement): HTMLElement | null {
+	let node: HTMLElement | null = el.parentElement;
+	while (node) {
+		const style = getComputedStyle(node);
+		if ((style.overflowY === "auto" || style.overflowY === "scroll") && node.scrollHeight > node.clientHeight) {
+			return node;
+		}
+		node = node.parentElement;
+	}
+	return null;
+}
