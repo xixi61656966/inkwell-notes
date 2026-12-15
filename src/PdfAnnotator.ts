@@ -169,6 +169,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			this.sizeBlankPages();
 			for (const item of items) {
 				for (const e of this.entries.values()) if (e.paper === item.target) this.positionHost(e);
+				// The reader itself got wider or narrower: room for side cards changed.
+				if (item.target === this.observedScroller) for (const e of this.entries.values()) this.updateNotePins(e);
 			}
 			this.repositionFloating();
 		});
@@ -299,10 +301,17 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		});
 	}
 
+	private observedScroller: HTMLElement | null = null;
+
 	/** Finds the reader's page elements and keeps our layers attached to them. */
 	private scan(): void {
 		if (!this.pdf) return;
 		const scroller = this.scroller();
+		if (scroller && scroller !== this.observedScroller) {
+			if (this.observedScroller) this.resize?.unobserve(this.observedScroller);
+			this.observedScroller = scroller;
+			this.resize?.observe(scroller);
+		}
 		if (!this.intersection) {
 			this.intersection = new IntersectionObserver((items) => this.onIntersect(items), {
 				root: scroller,
@@ -558,6 +567,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			const layer = new InkLayer(e.host, this, area.w, area.h, size.width / 1000, "inkwell-pdf-ink");
 			layer.setFluid(true);
 			layer.setOrigin(area.ox, area.oy);
+			// Marks with notes show a pin in their color at the page's right edge.
+			layer.setNotePins(size.width);
 			this.addChild(layer);
 			this.layerEntry.set(layer, e);
 			e.layer = layer;
@@ -592,6 +603,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		} else {
 			e.layer.layout(host.clientWidth || paper.clientWidth);
 		}
+		this.updateNotePins(e);
 	}
 
 	/** Removes a page's layer (kept while a pen is on it, unless `force`). */
@@ -811,9 +823,11 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.registerDomEvent(root, "pointerup", () => this.queueSelectionCheck(30));
 		this.registerDomEvent(doc, "selectionchange", () => this.queueSelectionCheck(350));
 
-		// Hover a mark that has notes: show its side card (mouse only, reading mode).
+		// Hover a mark (or its note pin): show its side card (mouse only).
 		this.registerDomEvent(root, "pointermove", (e) => {
 			if (e.pointerType !== "mouse" || e.buttons !== 0 || this.editor || this.hidden) return;
+			// Moving onto the card keeps it, so it can be clicked.
+			if (this.sideCard?.contains(e.target as Node)) return;
 			this.hoverMark(this.markAtPoint(e.clientX, e.clientY));
 		});
 		this.registerDomEvent(root, "pointerleave", () => {
@@ -1055,8 +1069,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 	}
 
 	private hoverMark(hit: { page: number; mark: Stroke } | null): void {
-		// Only marks that carry notes get a card on hover; plain highlights stay quiet.
-		const key = hit && (hit.mark.note || hit.mark.sideNote) ? { page: hit.page, id: hit.mark.id } : null;
+		// Every mark shows its card beside the page on hover (where there is room).
+		const key = hit ? { page: hit.page, id: hit.mark.id } : null;
 		this.root.toggleClass("inkwell-over-mark", hit !== null && this.toolbar.tool === "read");
 		if (key?.id === this.hovered?.id) return;
 		this.hovered = key;
@@ -1106,10 +1120,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			this.hideSideCard();
 			return;
 		}
-		const paper = (e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR) ?? e.pageEl).getBoundingClientRect();
-		const view = sc.getBoundingClientRect();
-		const roomRight = view.right - paper.right - 24;
-		const roomLeft = paper.left - view.left - 24;
+		const { paper, roomLeft, roomRight } = this.sideRoom(e, sc);
 		const side = roomRight >= SIDE_CARD_MIN_ROOM ? "right" : roomLeft >= SIDE_CARD_MIN_ROOM ? "left" : null;
 		if (!side) {
 			this.hideSideCard();
@@ -1146,6 +1157,24 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			line.style.width = `${Math.hypot(dx, dy)}px`;
 			line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
 		}
+	}
+
+	/** Space (CSS px) between the page and the edges of the reader, for side cards. */
+	private sideRoom(e: PageEntry, sc: HTMLElement): { paper: DOMRect; roomLeft: number; roomRight: number } {
+		const paper = (e.pageEl.querySelector<HTMLElement>(PAPER_SELECTOR) ?? e.pageEl).getBoundingClientRect();
+		const view = sc.getBoundingClientRect();
+		return { paper, roomRight: view.right - paper.right - 24, roomLeft: paper.left - view.left - 24 };
+	}
+
+	/**
+	 * Marks with notes get a colored pin at the page edge when the reader is
+	 * too narrow for side cards; with room, hovering shows the card instead.
+	 */
+	private updateNotePins(e: PageEntry): void {
+		const sc = this.scroller();
+		if (!e.layer || !sc) return;
+		const { roomLeft, roomRight } = this.sideRoom(e, sc);
+		e.layer.showNotePins(Math.max(roomLeft, roomRight) < SIDE_CARD_MIN_ROOM);
 	}
 
 	private hideSideCard(): void {
