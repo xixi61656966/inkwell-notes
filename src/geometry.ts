@@ -93,6 +93,92 @@ export function strokesHitAlong(
 	return hits;
 }
 
+export interface InkPoint {
+	x: number;
+	y: number;
+	p: number;
+}
+
+/**
+ * Low-pass filter applied to each new input point. Mice and some digitizers
+ * report whole-pixel positions, which turn a slanted line into a staircase;
+ * pulling each point part of the way from the previous one smooths that out.
+ * `streamline` 0 = raw input, closer to 1 = smoother but lags more.
+ */
+export function smoothInput(prev: InkPoint | null, raw: InkPoint, streamline = 0.55): InkPoint {
+	if (!prev) return { ...raw };
+	const k = 1 - Math.min(0.95, Math.max(0, streamline));
+	return {
+		x: prev.x + (raw.x - prev.x) * k,
+		y: prev.y + (raw.y - prev.y) * k,
+		p: prev.p + (raw.p - prev.p) * 0.5,
+	};
+}
+
+/**
+ * Polygon (flat x, y list) enclosing a stroke drawn with pressure-dependent
+ * width, including round caps. Filling it gives a smooth variable-width line.
+ */
+export function strokeOutline(points: readonly number[], baseWidth: number, capSegments = 8): number[] {
+	// Centers, skipping points that sit on top of the previous one.
+	const cx: number[] = [];
+	const cy: number[] = [];
+	const r: number[] = [];
+	for (let i = 0; i + 2 < points.length; i += 3) {
+		const x = points[i];
+		const y = points[i + 1];
+		const n = cx.length;
+		if (n > 0 && Math.hypot(x - cx[n - 1], y - cy[n - 1]) < 0.05) continue;
+		cx.push(x);
+		cy.push(y);
+		r.push(widthAtPressure(baseWidth, points[i + 2]) / 2);
+	}
+	const n = cx.length;
+	if (n === 0) return [];
+	if (n === 1) {
+		const out: number[] = [];
+		const steps = capSegments * 2;
+		for (let k = 0; k < steps; k++) {
+			const a = (k / steps) * Math.PI * 2;
+			out.push(cx[0] + Math.cos(a) * r[0], cy[0] + Math.sin(a) * r[0]);
+		}
+		return out;
+	}
+
+	// Direction at each point, from its neighbours.
+	const angle: number[] = [];
+	for (let i = 0; i < n; i++) {
+		const a = Math.max(0, i - 1);
+		const b = Math.min(n - 1, i + 1);
+		angle.push(Math.atan2(cy[b] - cy[a], cx[b] - cx[a]));
+	}
+
+	const left: number[] = [];
+	const right: number[] = [];
+	for (let i = 0; i < n; i++) {
+		const nx = -Math.sin(angle[i]);
+		const ny = Math.cos(angle[i]);
+		left.push(cx[i] + nx * r[i], cy[i] + ny * r[i]);
+		right.push(cx[i] - nx * r[i], cy[i] - ny * r[i]);
+	}
+
+	const out: number[] = [...left];
+	// End cap: half circle from the left side, around the tip, to the right side.
+	const ae = angle[n - 1];
+	for (let k = 1; k < capSegments; k++) {
+		const a = ae + Math.PI / 2 - (k / capSegments) * Math.PI;
+		out.push(cx[n - 1] + Math.cos(a) * r[n - 1], cy[n - 1] + Math.sin(a) * r[n - 1]);
+	}
+	for (let i = n - 1; i >= 0; i--) out.push(right[2 * i], right[2 * i + 1]);
+	// Start cap: from the right side, around the back, to the left side.
+	const as = angle[0];
+	for (let k = 1; k < capSegments; k++) {
+		const a = as - Math.PI / 2 - (k / capSegments) * Math.PI;
+		out.push(cx[0] + Math.cos(a) * r[0], cy[0] + Math.sin(a) * r[0]);
+	}
+	return out;
+}
+
 /** Lowest y that any stroke reaches; used to stop the canvas shrinking over ink. */
 export function contentBottom(strokes: readonly Stroke[]): number {
 	let bottom = 0;

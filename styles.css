@@ -52,22 +52,39 @@
 	margin-left: 6px;
 }
 
-.inkwell-swatch {
-	width: 22px;
-	height: 22px;
-	min-width: 22px;
+/* The theme styles every <button>; these selectors are specific enough to win,
+   and the color itself sits on an inner dot the theme does not touch. */
+.inkwell .inkwell-swatches button.inkwell-swatch {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 28px;
+	height: 28px;
+	min-width: 28px;
 	padding: 0;
+	border: 2px solid transparent;
 	border-radius: 50%;
-	border: 2px solid var(--background-modifier-border);
-	background: var(--inkwell-swatch, var(--text-normal));
+	background: transparent;
 	box-shadow: none;
 	cursor: pointer;
 }
 
-.inkwell-swatch.is-active {
+.inkwell .inkwell-swatches button.inkwell-swatch:hover {
+	background: var(--background-modifier-hover);
+}
+
+.inkwell .inkwell-swatches button.inkwell-swatch.is-active {
 	border-color: var(--interactive-accent);
-	outline: 2px solid var(--interactive-accent);
-	outline-offset: 1px;
+}
+
+.inkwell-swatch-dot {
+	display: block;
+	width: 18px;
+	height: 18px;
+	border-radius: 50%;
+	background-color: var(--inkwell-swatch, var(--text-normal));
+	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
+	pointer-events: none;
 }
 
 .inkwell-surface {

@@ -1,5 +1,5 @@
 import { App, MarkdownRenderChild, Notice, setIcon } from "obsidian";
-import { contentBottom, normalizePressure, strokesHitAlong, widthAtPressure } from "./geometry";
+import { contentBottom, InkPoint, normalizePressure, smoothInput, strokeOutline, strokesHitAlong } from "./geometry";
 import { addStrokes, eraseStrokes, History } from "./history";
 import { t } from "./i18n";
 import { InputRouter, PointerAction } from "./input";
@@ -55,13 +55,20 @@ export class InkCanvasView extends MarkdownRenderChild {
 	private color = PALETTE[0];
 
 	private readonly active = new Map<number, ActivePointer>();
-	private drawing: { pointerId: number; stroke: Stroke } | null = null;
+	private drawing: { pointerId: number; stroke: Stroke; last: InkPoint; lastRaw: InkPoint } | null = null;
 	private erased: Stroke[] = [];
 
 	private rootEl!: HTMLElement;
 	private surfaceEl!: HTMLElement;
 	private canvas!: HTMLCanvasElement;
 	private ctx!: CanvasRenderingContext2D;
+	/** Offscreen canvas holding all finished strokes. */
+	private base!: HTMLCanvasElement;
+	private baseCtx!: CanvasRenderingContext2D;
+	/** Filled outline of each finished stroke; strokes never change, so this is keyed by id. */
+	private readonly pathCache = new Map<string, Path2D>();
+	private frame: number | null = null;
+	private autoColor = "#222";
 	private statusEl!: HTMLElement;
 	private buttons: Record<string, HTMLButtonElement> = {};
 	private scale = 1;
@@ -105,7 +112,8 @@ export class InkCanvasView extends MarkdownRenderChild {
 				cls: "inkwell-swatch",
 				attr: { "aria-label": c === "auto" ? t("themeColor") : c, "data-color": c },
 			});
-			if (c !== "auto") b.style.setProperty("--inkwell-swatch", c);
+			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
+			if (c !== "auto") dot.style.setProperty("--inkwell-swatch", c);
 			this.registerDomEvent(b, "click", () => {
 				this.color = c;
 				this.setTool("pen");
@@ -118,9 +126,16 @@ export class InkCanvasView extends MarkdownRenderChild {
 
 		this.surfaceEl = root.createDiv({ cls: "inkwell-surface" });
 		this.canvas = this.surfaceEl.createEl("canvas", { cls: "inkwell-canvas" });
+		this.base = document.createElement("canvas");
 		const ctx = this.canvas.getContext("2d");
-		if (!ctx) throw new Error("Canvas 2D context is not available");
+		const baseCtx = this.base.getContext("2d");
+		if (!ctx || !baseCtx) throw new Error("Canvas 2D context is not available");
 		this.ctx = ctx;
+		this.baseCtx = baseCtx;
+		this.register(() => {
+			if (this.frame !== null) window.cancelAnimationFrame(this.frame);
+			this.frame = null;
+		});
 
 		const footer = root.createDiv({ cls: "inkwell-footer" });
 		this.statusEl = footer.createSpan({ cls: "inkwell-status" });
@@ -345,6 +360,7 @@ export class InkCanvasView extends MarkdownRenderChild {
 
 		if (action === "draw") {
 			const p = normalizePressure(e.pointerType, e.pressure);
+			const first: InkPoint = { x, y, p };
 			this.drawing = {
 				pointerId: e.pointerId,
 				stroke: {
@@ -354,8 +370,10 @@ export class InkCanvasView extends MarkdownRenderChild {
 					points: [x, y, p],
 					createdAt: Date.now(),
 				},
+				last: first,
+				lastRaw: first,
 			};
-			this.drawDot(this.drawing.stroke);
+			this.schedulePresent();
 		} else if (action === "erase") {
 			this.erased = [];
 			this.eraseAlong(x, y, x, y);
@@ -377,16 +395,18 @@ export class InkCanvasView extends MarkdownRenderChild {
 			return;
 		}
 		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
+			const d = this.drawing;
 			const events = typeof e.getCoalescedEvents === "function" ? e.getCoalescedEvents() : [];
 			for (const ev of events.length ? events : [e]) {
 				const { x, y } = this.toLogical(ev);
-				if (Math.hypot(x - a.lastX, y - a.lastY) < 0.3) continue;
-				const p = normalizePressure(e.pointerType, ev.pressure);
-				this.drawing.stroke.points.push(x, y, p);
-				this.drawLastSegment(this.drawing.stroke);
-				a.lastX = x;
-				a.lastY = y;
+				const raw: InkPoint = { x, y, p: normalizePressure(e.pointerType, ev.pressure) };
+				d.lastRaw = raw;
+				const pt = smoothInput(d.last, raw);
+				if (Math.hypot(pt.x - d.last.x, pt.y - d.last.y) < 0.25) continue;
+				d.stroke.points.push(pt.x, pt.y, pt.p);
+				d.last = pt;
 			}
+			this.schedulePresent();
 			return;
 		}
 		if (a.action === "erase") {
@@ -405,12 +425,17 @@ export class InkCanvasView extends MarkdownRenderChild {
 		if (this.canvas.hasPointerCapture(e.pointerId)) this.canvas.releasePointerCapture(e.pointerId);
 
 		if (a.action === "draw" && this.drawing?.pointerId === e.pointerId) {
-			const stroke = { ...this.drawing.stroke, points: roundPoints(this.drawing.stroke.points) };
+			const d = this.drawing;
+			// Smoothing lags slightly behind the pen; finish where the pen actually lifted.
+			if (Math.hypot(d.lastRaw.x - d.last.x, d.lastRaw.y - d.last.y) > 0.5) {
+				d.stroke.points.push(d.lastRaw.x, d.lastRaw.y, d.last.p);
+			}
+			const stroke = { ...d.stroke, points: roundPoints(d.stroke.points) };
 			this.drawing = null;
 			const r = addStrokes(this.doc, [stroke]);
 			this.history.record({ kind: "add", strokes: r.added });
 			this.commit(r.doc);
-			this.redraw();
+			for (const s of r.added) this.addToBase(s);
 		} else if (a.action === "erase") {
 			if (this.erased.length) {
 				this.history.record({ kind: "erase", strokes: this.erased });
@@ -430,6 +455,9 @@ export class InkCanvasView extends MarkdownRenderChild {
 	}
 
 	// ----- Rendering -----
+	//
+	// Finished strokes are drawn once onto an offscreen "base" canvas. Each
+	// frame copies the base and draws only the stroke in progress on top.
 
 	private resize(): void {
 		const cssWidth = this.surfaceEl.clientWidth;
@@ -440,79 +468,99 @@ export class InkCanvasView extends MarkdownRenderChild {
 		this.canvas.style.height = `${cssHeight}px`;
 		const w = Math.round(cssWidth * this.dpr);
 		const h = Math.round(cssHeight * this.dpr);
-		if (this.canvas.width !== w) this.canvas.width = w;
-		if (this.canvas.height !== h) this.canvas.height = h;
+		for (const c of [this.canvas, this.base]) {
+			if (c.width !== w) c.width = w;
+			if (c.height !== h) c.height = h;
+		}
 		this.redraw();
 	}
 
-	private themeColor(): string {
+	private readThemeColor(): string {
 		const v = getComputedStyle(this.rootEl).getPropertyValue("--text-normal").trim();
 		return v || "#222";
 	}
 
-	private applyTransform(): void {
+	private applyTransform(ctx: CanvasRenderingContext2D): void {
 		const k = this.dpr * this.scale;
-		this.ctx.setTransform(k, 0, 0, k, 0, 0);
-		this.ctx.lineCap = "round";
-		this.ctx.lineJoin = "round";
+		ctx.setTransform(k, 0, 0, k, 0, 0);
 	}
 
+	/** Repaints everything (after load, erase, undo, sync, resize or theme change). */
 	private redraw(): void {
 		if (!this.ctx) return;
+		this.renderBase();
+		this.present();
+	}
+
+	private renderBase(): void {
+		const ctx = this.baseCtx;
+		ctx.setTransform(1, 0, 0, 1, 0, 0);
+		ctx.clearRect(0, 0, this.base.width, this.base.height);
+		this.applyTransform(ctx);
+		this.autoColor = this.readThemeColor();
+		const live = new Set<string>();
+		for (const s of this.doc.strokes) {
+			live.add(s.id);
+			this.fillStroke(ctx, s, true);
+		}
+		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
+	}
+
+	/** Adds one finished stroke to the base without repainting the others. */
+	private addToBase(s: Stroke): void {
+		this.applyTransform(this.baseCtx);
+		this.fillStroke(this.baseCtx, s, true);
+		this.present();
+	}
+
+	private present(): void {
+		if (this.frame !== null) {
+			window.cancelAnimationFrame(this.frame);
+			this.frame = null;
+		}
 		const ctx = this.ctx;
 		ctx.setTransform(1, 0, 0, 1, 0, 0);
 		ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-		this.applyTransform();
-		const auto = this.themeColor();
-		for (const s of this.doc.strokes) this.drawStroke(s, auto);
-		if (this.drawing) this.drawStroke(this.drawing.stroke, auto);
-	}
-
-	private drawStroke(s: Stroke, auto: string): void {
-		const ctx = this.ctx;
-		const p = s.points;
-		const color = s.color === "auto" ? auto : s.color;
-		if (p.length === 3) {
-			this.fillDot(p[0], p[1], widthAtPressure(s.width, p[2]) / 2, color);
-			return;
-		}
-		ctx.strokeStyle = color;
-		for (let i = 0; i + 5 < p.length; i += 3) {
-			ctx.lineWidth = widthAtPressure(s.width, (p[i + 2] + p[i + 5]) / 2);
-			ctx.beginPath();
-			ctx.moveTo(p[i], p[i + 1]);
-			ctx.lineTo(p[i + 3], p[i + 4]);
-			ctx.stroke();
+		ctx.drawImage(this.base, 0, 0);
+		if (this.drawing) {
+			this.applyTransform(ctx);
+			this.fillStroke(ctx, this.drawing.stroke, false);
 		}
 	}
 
-	private drawDot(s: Stroke): void {
-		this.applyTransform();
-		const color = s.color === "auto" ? this.themeColor() : s.color;
-		this.fillDot(s.points[0], s.points[1], widthAtPressure(s.width, s.points[2]) / 2, color);
+	private schedulePresent(): void {
+		if (this.frame === null) {
+			this.frame = window.requestAnimationFrame(() => {
+				this.frame = null;
+				this.present();
+			});
+		}
 	}
 
-	private drawLastSegment(s: Stroke): void {
-		const p = s.points;
-		const i = p.length - 6;
-		if (i < 0) return;
-		this.applyTransform();
-		const ctx = this.ctx;
-		ctx.strokeStyle = s.color === "auto" ? this.themeColor() : s.color;
-		ctx.lineWidth = widthAtPressure(s.width, (p[i + 2] + p[i + 5]) / 2);
-		ctx.beginPath();
-		ctx.moveTo(p[i], p[i + 1]);
-		ctx.lineTo(p[i + 3], p[i + 4]);
-		ctx.stroke();
+	private fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, cache: boolean): void {
+		let path = cache ? this.pathCache.get(s.id) : undefined;
+		if (!path) {
+			path = outlinePath(strokeOutline(s.points, s.width));
+			if (cache) this.pathCache.set(s.id, path);
+		}
+		ctx.fillStyle = s.color === "auto" ? this.autoColor : s.color;
+		ctx.fill(path);
 	}
+}
 
-	private fillDot(x: number, y: number, r: number, color: string): void {
-		const ctx = this.ctx;
-		ctx.fillStyle = color;
-		ctx.beginPath();
-		ctx.arc(x, y, r, 0, Math.PI * 2);
-		ctx.fill();
+/** A closed, smoothed path through an outline polygon (quadratic curves between edge midpoints). */
+function outlinePath(outline: number[]): Path2D {
+	const path = new Path2D();
+	const m = outline.length / 2;
+	if (m < 3) return path;
+	const px = (i: number) => outline[2 * (i % m)];
+	const py = (i: number) => outline[2 * (i % m) + 1];
+	path.moveTo((px(m - 1) + px(0)) / 2, (py(m - 1) + py(0)) / 2);
+	for (let i = 0; i < m; i++) {
+		path.quadraticCurveTo(px(i), py(i), (px(i) + px(i + 1)) / 2, (py(i) + py(i + 1)) / 2);
 	}
+	path.closePath();
+	return path;
 }
 
 /** Nearest ancestor that scrolls vertically (the note's scroll container). */

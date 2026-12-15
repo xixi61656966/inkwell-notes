@@ -2,11 +2,81 @@ import { describe, expect, it } from "vitest";
 import {
 	contentBottom,
 	distanceToSegment,
+	InkPoint,
 	normalizePressure,
+	smoothInput,
 	strokeHit,
+	strokeOutline,
 	strokesHitAlong,
 	widthAtPressure,
 } from "../src/geometry";
+
+describe("smoothInput", () => {
+	it("passes the first point through unchanged", () => {
+		expect(smoothInput(null, { x: 3, y: 4, p: 0.7 })).toEqual({ x: 3, y: 4, p: 0.7 });
+	});
+
+	it("turns a whole-pixel staircase into a gradual slope", () => {
+		// A mouse drawing a shallow line: y jumps by 1 every 5 px.
+		const raw: InkPoint[] = [];
+		for (let x = 0; x <= 60; x++) raw.push({ x, y: Math.floor(x / 5), p: 0.5 });
+		let prev: InkPoint | null = null;
+		const out: InkPoint[] = [];
+		for (const pt of raw) out.push((prev = smoothInput(prev, pt)));
+		let maxRawJump = 0;
+		let maxSmoothJump = 0;
+		for (let i = 1; i < raw.length; i++) {
+			maxRawJump = Math.max(maxRawJump, Math.abs(raw[i].y - raw[i - 1].y));
+			maxSmoothJump = Math.max(maxSmoothJump, Math.abs(out[i].y - out[i - 1].y));
+		}
+		expect(maxRawJump).toBe(1);
+		expect(maxSmoothJump).toBeLessThan(0.6);
+		// And it still follows the line overall.
+		expect(out[out.length - 1].y).toBeGreaterThan(10);
+	});
+
+	it("does not move for streamline 0", () => {
+		expect(smoothInput({ x: 0, y: 0, p: 0.5 }, { x: 10, y: 10, p: 0.5 }, 0)).toEqual({ x: 10, y: 10, p: 0.5 });
+	});
+});
+
+describe("strokeOutline", () => {
+	function pairs(flat: number[]): [number, number][] {
+		const out: [number, number][] = [];
+		for (let i = 0; i < flat.length; i += 2) out.push([flat[i], flat[i + 1]]);
+		return out;
+	}
+
+	it("returns nothing for an empty stroke and a circle for a dot", () => {
+		expect(strokeOutline([], 2)).toEqual([]);
+		const dot = pairs(strokeOutline([10, 10, 0.5], 4));
+		expect(dot.length).toBeGreaterThan(8);
+		for (const [x, y] of dot) expect(Math.hypot(x - 10, y - 10)).toBeCloseTo(2);
+	});
+
+	it("surrounds a straight line at half the width, with round caps", () => {
+		const pts: number[] = [];
+		for (let x = 0; x <= 100; x += 10) pts.push(x, 0, 0.5);
+		const outline = pairs(strokeOutline(pts, 4)); // width 4 at pressure 0.5 -> radius 2
+		const xs = outline.map((p) => p[0]);
+		const ys = outline.map((p) => p[1]);
+		expect(Math.min(...ys)).toBeCloseTo(-2);
+		expect(Math.max(...ys)).toBeCloseTo(2);
+		expect(Math.min(...xs)).toBeLessThan(0); // start cap reaches behind the first point
+		expect(Math.max(...xs)).toBeGreaterThan(100); // end cap reaches past the last point
+		for (const [x, y] of outline) expect(distanceToSegment(x, y, 0, 0, 100, 0)).toBeCloseTo(2, 5);
+	});
+
+	it("gets wider where the pen is pressed harder", () => {
+		const outline = pairs(strokeOutline([0, 0, 0.1, 50, 0, 0.1, 100, 0, 1], 4));
+		const near = (x: number) => Math.max(...outline.filter((p) => Math.abs(p[0] - x) < 1e-6).map((p) => p[1]));
+		expect(near(100)).toBeGreaterThan(near(0));
+	});
+
+	it("ignores duplicate points", () => {
+		expect(strokeOutline([5, 5, 0.5, 5, 5, 0.5], 2)).toEqual(strokeOutline([5, 5, 0.5], 2));
+	});
+});
 import type { Stroke } from "../src/model";
 
 const line: Stroke = { id: "h", color: "auto", width: 2, points: [0, 0, 0.5, 100, 0, 0.5], createdAt: 0 };
