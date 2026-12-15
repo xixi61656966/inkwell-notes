@@ -1,5 +1,7 @@
 import { Component, setIcon } from "obsidian";
 import { t } from "../i18n";
+import { MARK_COLORS } from "../marks";
+import { MARK_STYLES, MarkStyle } from "../model";
 import { AUTO_COLOR, isHexColor } from "../palette";
 import type { InkwellSettings } from "../settings";
 import {
@@ -47,6 +49,11 @@ export interface StrokeStyle {
 }
 
 type PopoverKind = "color" | "width";
+
+/** Display name of a mark style in the current language. */
+export function markStyleLabel(style: MarkStyle): string {
+	return t(`style_${style}` as const);
+}
 
 /**
  * Floating toolbar:  pen · highlighter · eraser | color · width | undo · redo | [clear] [extras]
@@ -116,6 +123,8 @@ export class InkToolbar extends Component {
 		const widthBtn = this.makeButton(bar, null, t("width"), () => this.togglePopover("width", widthBtn));
 		widthBtn.addClass("inkwell-width-button");
 		widthBtn.createSpan({ cls: "inkwell-width-line" });
+		// With the text tool this button picks the mark style instead; this shows it.
+		widthBtn.createSpan({ cls: "inkwell-style-glyph", text: "Ab" });
 		this.buttons.width = widthBtn;
 		bar.createDiv({ cls: "inkwell-sep" });
 
@@ -160,6 +169,25 @@ export class InkToolbar extends Component {
 		if (b) b.disabled = disabled;
 	}
 
+	setButtonActive(id: string, active: boolean): void {
+		this.buttons[id]?.toggleClass("is-active", active);
+	}
+
+	/** Uses a color picked while editing a mark for the next marks too. */
+	rememberMarkColor(color: string): void {
+		if (this.host.settings.markColor === color) return;
+		this.host.settings.markColor = color;
+		this.refresh();
+		void this.host.saveSettings();
+	}
+
+	rememberMarkStyle(style: MarkStyle): void {
+		if (this.host.settings.markStyle === style) return;
+		this.host.settings.markStyle = style;
+		this.refresh();
+		void this.host.saveSettings();
+	}
+
 	// ----- Tool state -----
 
 	/** The pen or highlighter whose color and width the toolbar shows. */
@@ -185,9 +213,20 @@ export class InkToolbar extends Component {
 	/** Called whenever the tool changes (the PDF view prepares text for the text tool). */
 	onToolChange: ((tool: Tool) => void) | null = null;
 
+	/** Color and style for new text marks. */
+	markStyle(): { color: string; style: MarkStyle } {
+		return { color: this.host.settings.markColor, style: this.host.settings.markStyle };
+	}
+
+	/** The color the toolbar currently shows (and new strokes or marks use). */
+	private currentColor(): string {
+		return this.tool === "text" ? this.host.settings.markColor : this.strokeStyle(this.drawTool).color;
+	}
+
 	private setToolColor(color: string): void {
 		const tool = this.drawTool;
-		if (tool === "pen") this.host.settings.penColor = color;
+		if (this.tool === "text") this.host.settings.markColor = color;
+		else if (tool === "pen") this.host.settings.penColor = color;
 		else this.host.settings.highlighterColor = color;
 		// Picking a color while erasing switches back to drawing; the text tool stays.
 		if (this.tool === "eraser") this.tool = tool;
@@ -218,10 +257,17 @@ export class InkToolbar extends Component {
 		for (const tool of ["pen", "highlighter", "text", "eraser"] as const) {
 			this.buttons[tool]?.toggleClass("is-active", this.tool === tool);
 		}
-		// Text highlights follow the lines of text, so thickness does not apply.
-		this.buttons.width.disabled = this.tool === "text";
 		const tool = this.drawTool;
-		const { color, width } = this.strokeStyle(tool);
+		const { width } = this.strokeStyle(tool);
+		const color = this.currentColor();
+		const textMode = this.tool === "text";
+		this.buttons.width.toggleClass("is-style-mode", textMode);
+		this.buttons.width.setAttribute("aria-label", textMode ? t("markStyle") : t("width"));
+		const glyph = this.buttons.width.querySelector<HTMLElement>(".inkwell-style-glyph");
+		if (glyph) {
+			glyph.className = `inkwell-style-glyph is-${this.host.settings.markStyle}`;
+			glyph.style.setProperty("--inkwell-swatch", this.host.settings.markColor);
+		}
 		const dot = this.buttons.color.querySelector<HTMLElement>(".inkwell-swatch-dot");
 		if (dot) {
 			if (color === AUTO_COLOR) dot.style.removeProperty("--inkwell-swatch");
@@ -262,8 +308,10 @@ export class InkToolbar extends Component {
 		const same = this.popover?.kind === kind;
 		this.closePopover();
 		if (same) return;
-		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${kind}` });
+		const styleMode = kind === "width" && this.tool === "text";
+		const el = this.rowEl.createDiv({ cls: `inkwell-popover inkwell-popover-${styleMode ? "style" : kind}` });
 		if (kind === "color") this.fillColorPopover(el);
+		else if (styleMode) this.fillStylePopover(el);
 		else this.fillWidthPopover(el);
 		// Center under the button, kept inside the toolbar row.
 		const row = this.rowEl.getBoundingClientRect();
@@ -284,12 +332,14 @@ export class InkToolbar extends Component {
 
 	private fillColorPopover(el: HTMLElement): void {
 		const tool = this.drawTool;
-		const current = this.strokeStyle(tool).color;
+		const current = this.currentColor();
 		const palette = this.host.settings.palette;
 		const colors =
-			tool === "highlighter"
-				? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
-				: [AUTO_COLOR, ...palette];
+			this.tool === "text"
+				? [...MARK_COLORS, ...palette.filter((c) => !MARK_COLORS.includes(c))]
+				: tool === "highlighter"
+					? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
+					: [AUTO_COLOR, ...palette];
 		const grid = el.createDiv({ cls: "inkwell-swatch-grid" });
 		let matched = false;
 		for (const c of colors) {
@@ -336,6 +386,26 @@ export class InkToolbar extends Component {
 			}
 			input.click();
 		});
+	}
+
+	private fillStylePopover(el: HTMLElement): void {
+		const current = this.host.settings.markStyle;
+		const color = this.host.settings.markColor;
+		for (const style of MARK_STYLES) {
+			const b = el.createEl("button", {
+				cls: "inkwell-style-option",
+				attr: { "aria-label": markStyleLabel(style), title: markStyleLabel(style) },
+			});
+			if (style === current) b.addClass("is-active");
+			const glyph = b.createSpan({ cls: `inkwell-style-glyph is-${style}`, text: "Ab" });
+			glyph.style.setProperty("--inkwell-swatch", color);
+			b.addEventListener("click", () => {
+				this.host.settings.markStyle = style;
+				this.refresh();
+				void this.host.saveSettings();
+				this.closePopover();
+			});
+		}
 	}
 
 	private fillWidthPopover(el: HTMLElement): void {

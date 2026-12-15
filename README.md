@@ -34,7 +34,11 @@ Open a PDF in any of these ways:
 In the Inkwell PDF view:
 
 - Write with the pen, highlighter or eraser, as in a canvas. Undo and redo work across pages.
-- **Highlight text**: pick the text tool and drag across text with the pen, mouse or (if enabled) a finger. The highlight follows the lines of text and uses the highlighter color. Tap a highlight to copy its text, copy it as a quote with a link back to the page (paste it into a note), or delete it. Scanned pages without real text can be marked with the highlighter instead.
+- **Text annotations**: pick the text tool and drag across text with the pen, mouse or (if enabled) a finger. The mark follows the lines of text. Choose one of seven styles (highlight, underline, dashed, dotted, strikethrough, box, comment) and a color — four annotation colors are offered first — from the toolbar or right after marking.
+- Tap a mark to open its editor: change style and color, read the quoted text, write a **Note** and a **Side note**, copy the text or a quote with a link back to the page, or delete it. A whole editing session is one undo step.
+- Hovering a mark (or editing it) shows a **side card** in the page margin with the quote and notes, linked to the mark by a thin line.
+- The **list** button opens all annotations of the PDF, sorted by page, with search across text, notes, page numbers and styles. Click one to jump to it.
+- Scanned pages without real text can be marked with the highlighter instead.
 - Ink and highlights blend like real markers, so printed text stays readable. Theme-colored ink is dark on PDF pages even in a dark theme.
 - Zoom with the toolbar buttons or Ctrl/Cmd + mouse wheel (trackpad pinch works too). **Fit width** resets the zoom.
 - The trash button clears only the page in the middle of the screen (two taps, undoable).

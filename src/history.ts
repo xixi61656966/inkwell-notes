@@ -7,9 +7,30 @@
  * right strokes.
  */
 
-import { compareStrokes, newStrokeId, PageInk, Stroke } from "./model";
+import { compareStrokes, newStrokeId, PageInk, Stroke, versionOf } from "./model";
 
-export type Op = { kind: "add"; strokes: Stroke[] } | { kind: "erase"; strokes: Stroke[] };
+export type Op =
+	| { kind: "add"; strokes: Stroke[] }
+	| { kind: "erase"; strokes: Stroke[] }
+	/** An edit of one mark (style, color, notes): its version before and after. */
+	| { kind: "update"; before: Stroke; after: Stroke };
+
+function opIsEmpty(op: Op): boolean {
+	return op.kind === "update" ? false : op.strokes.length === 0;
+}
+
+/**
+ * Replaces a stroke (same id) with a new version, stamped later than the one it
+ * replaces so it also wins when merged with other devices. Erased strokes stay erased.
+ */
+export function replaceStroke<T extends PageInk>(doc: T, next: Stroke, now: number = Date.now()): { doc: T; stored: Stroke | null } {
+	const i = doc.strokes.findIndex((s) => s.id === next.id);
+	if (i < 0) return { doc, stored: null };
+	const stored = { ...next, updatedAt: Math.max(now, versionOf(doc.strokes[i]) + 1) };
+	const strokes = doc.strokes.slice();
+	strokes[i] = stored;
+	return { doc: { ...doc, strokes }, stored };
+}
 
 /** Adds strokes; any stroke whose id is tombstoned gets a fresh id. Returns the strokes actually added. */
 export function addStrokes<T extends PageInk>(
@@ -52,7 +73,7 @@ export class History {
 	constructor(private readonly limit = 200) {}
 
 	record(op: Op): void {
-		if (op.strokes.length === 0) return;
+		if (opIsEmpty(op)) return;
 		this.undoStack.push(op);
 		if (this.undoStack.length > this.limit) this.undoStack.shift();
 		this.redoStack = [];
@@ -87,6 +108,7 @@ export class History {
 	}
 
 	private applyForward<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
+		if (op.kind === "update") return replaceStroke(doc, op.after).doc;
 		if (op.kind === "erase") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;
@@ -94,6 +116,7 @@ export class History {
 	}
 
 	private applyInverse<T extends PageInk>(doc: T, op: Op, makeId?: () => string): T {
+		if (op.kind === "update") return replaceStroke(doc, op.before).doc;
 		if (op.kind === "add") return eraseStrokes(doc, op.strokes.map((s) => s.id));
 		const r = addStrokes(doc, op.strokes, makeId);
 		op.strokes = r.added;
@@ -122,7 +145,7 @@ export class PagedHistory {
 	}
 
 	record(page: number, op: Op): void {
-		if (op.strokes.length === 0) return;
+		if (opIsEmpty(op)) return;
 		for (const h of this.pages.values()) h.clearRedo();
 		this.redoOrder = [];
 		this.historyFor(page).record(op);

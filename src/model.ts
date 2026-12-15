@@ -37,6 +37,38 @@ export interface Stroke {
 	rects?: number[];
 	/** The highlighted text, for copying. */
 	text?: string;
+	/** How a text mark is drawn (default "highlight"). */
+	style?: MarkStyle;
+	/** The user's note on a text mark. */
+	note?: string;
+	/** A second, shorter note shown beside the page. */
+	sideNote?: string;
+	/**
+	 * Last edit time (ms). Text marks can be edited (style, color, notes);
+	 * when two devices edited the same mark, the later edit wins on merge.
+	 */
+	updatedAt?: number;
+}
+
+export type MarkStyle = "highlight" | "underline" | "dashed" | "dotted" | "strike" | "box" | "comment";
+
+export const MARK_STYLES: readonly MarkStyle[] = [
+	"highlight",
+	"underline",
+	"dashed",
+	"dotted",
+	"strike",
+	"box",
+	"comment",
+];
+
+function isMarkStyle(value: unknown): value is MarkStyle {
+	return typeof value === "string" && (MARK_STYLES as readonly string[]).includes(value);
+}
+
+/** Time of the stroke's latest version, for last-writer-wins merging of edits. */
+export function versionOf(s: Stroke): number {
+	return s.updatedAt ?? s.createdAt;
 }
 
 export function isTextHighlight(s: Stroke): boolean {
@@ -120,6 +152,10 @@ export function isStroke(value: unknown): value is Stroke {
 				s.rects.length % 4 === 0 &&
 				s.rects.every((n) => typeof n === "number" && Number.isFinite(n)))) &&
 		(s.text === undefined || typeof s.text === "string") &&
+		(s.style === undefined || isMarkStyle(s.style)) &&
+		(s.note === undefined || typeof s.note === "string") &&
+		(s.sideNote === undefined || typeof s.sideNote === "string") &&
+		(s.updatedAt === undefined || (typeof s.updatedAt === "number" && Number.isFinite(s.updatedAt))) &&
 		// A stroke needs points or rectangles to be visible.
 		(s.points.length > 0 || s.rects !== undefined)
 	);
@@ -220,16 +256,27 @@ export function mergeInk(a: PageInk, b: PageInk): PageInk {
 	for (const s of [...a.strokes, ...b.strokes]) {
 		if (deleted.has(s.id)) continue;
 		const existing = byId.get(s.id);
-		// Strokes are immutable; if two differ anyway, keep a deterministic one.
-		if (!existing || JSON.stringify(s) < JSON.stringify(existing)) byId.set(s.id, s);
+		if (!existing || newerVersion(s, existing)) byId.set(s.id, s);
 	}
 	return { strokes: [...byId.values()].sort(compareStrokes), deleted: [...deleted].sort() };
+}
+
+/** True if `a` should replace `b` (same id): the later edit wins, ties break deterministically. */
+function newerVersion(a: Stroke, b: Stroke): boolean {
+	const va = versionOf(a);
+	const vb = versionOf(b);
+	if (va !== vb) return va > vb;
+	return JSON.stringify(a) < JSON.stringify(b);
 }
 
 /** Same strokes (by id, in order) and same tombstones. */
 export function sameInk(a: PageInk, b: PageInk): boolean {
 	if (a.strokes.length !== b.strokes.length || a.deleted.length !== b.deleted.length) return false;
-	for (let i = 0; i < a.strokes.length; i++) if (a.strokes[i].id !== b.strokes[i].id) return false;
+	for (let i = 0; i < a.strokes.length; i++) {
+		const x = a.strokes[i];
+		const y = b.strokes[i];
+		if (x.id !== y.id || versionOf(x) !== versionOf(y)) return false;
+	}
 	for (let i = 0; i < a.deleted.length; i++) if (a.deleted[i] !== b.deleted[i]) return false;
 	return true;
 }

@@ -1,8 +1,11 @@
-import { App, ItemView, loadPdfJs, Menu, Notice, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
-import { addStrokes, eraseStrokes, PagedHistory } from "./history";
+import { App, ItemView, loadPdfJs, Notice, TFile, ViewStateResult, WorkspaceLeaf } from "obsidian";
+import { addStrokes, eraseStrokes, PagedHistory, replaceStroke } from "./history";
+import { filterMarks, listMarks } from "./marks";
+import { markStyleLabel } from "./ui/InkToolbar";
+import { fillSideCard, MarkEditor, MarkListPanel, MarkPatch } from "./ui/MarkUi";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
-import { InkFormatError, newStrokeId, sameInk, Stroke } from "./model";
+import { InkFormatError, newStrokeId, sameInk, Stroke, versionOf } from "./model";
 import { Caret, caretAt, RawTextItem, roundRects, selectBetween, TextBox, textBoxes } from "./textSelect";
 import type { Tool } from "./tools";
 import { clampZoom, currentPageIndex, fitScale, stepZoom } from "./pdfLayout";
@@ -195,9 +198,10 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		const slot = this.layerPage.get(layer);
 		if (!slot) return;
 		const boxes = slot.text;
-		const style = this.toolbar.strokeStyle("highlighter");
+		const style = this.toolbar.markStyle();
 
 		if (phase === "start") {
+			this.closeEditor();
 			if (!boxes) void this.loadText(slot);
 			this.selection = { slot, anchor: boxes ? caretAt(boxes, x, y) : null };
 			return;
@@ -210,7 +214,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		if (phase === "move") {
 			if (!boxes || !sel.anchor) return;
 			const focus = caretAt(boxes, x, y);
-			if (focus) layer.setPreview(selectBetween(boxes, sel.anchor, focus).rects, style.color, style.opacity);
+			if (focus) layer.setPreview(selectBetween(boxes, sel.anchor, focus).rects, style.color, style.style);
 			return;
 		}
 
@@ -219,7 +223,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		layer.setPreview(null);
 		if (!info.moved) {
 			const hit = layer.highlightAt(x, y);
-			if (hit) this.showHighlightMenu(slot, hit, info.clientX, info.clientY);
+			if (hit) this.openEditor(slot.n, hit.id, false);
 			else if (boxes && boxes.length === 0) new Notice(t("noTextOnPage"));
 			return;
 		}
@@ -240,8 +244,255 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			rects: roundRects(rects),
 			text,
 		};
-		if (style.opacity !== undefined) mark.opacity = style.opacity;
+		if (style.style !== "highlight") mark.style = style.style;
 		this.onStroke(layer, mark);
+		// Offer quick changes (color, style, a note) right away, like a selection menu.
+		this.openEditor(slot.n, mark.id, true);
+	}
+
+	// ----- Mark editor, side card and list -----
+
+	private editor: MarkEditor | null = null;
+	/** The mark's version when the editor opened; one undo step covers the whole edit. */
+	private editBefore: Stroke | null = null;
+	private hovered: { page: number; id: string } | null = null;
+	private sideCard: HTMLElement | null = null;
+	private connector: HTMLElement | null = null;
+	private panel: MarkListPanel | null = null;
+
+	private findMark(page: number, id: string): Stroke | null {
+		return pageInk(this.doc, page).strokes.find((s) => s.id === id) ?? null;
+	}
+
+	/** Opens the editor for a mark, scrolling it into view if needed. */
+	private openEditor(page: number, id: string, compact: boolean): void {
+		this.closeEditor();
+		const mark = this.findMark(page, id);
+		if (!mark) return;
+		this.editBefore = mark;
+		this.editor = new MarkEditor(
+			this.contentEl,
+			mark,
+			page,
+			{
+				change: (patch) => this.changeMark(page, id, patch),
+				copyText: () => void this.copy(this.findMark(page, id)?.text ?? ""),
+				copyQuote: () => void this.copy(this.quoteWithLink(this.findMark(page, id)?.text ?? "", page)),
+				remove: () => this.deleteMark(page, id),
+			},
+			compact,
+		);
+		this.positionEditor();
+		this.showMarkFocus(page, id);
+		this.refreshPanel();
+	}
+
+	/** Keeps the editor next to its mark (below it, or above when there is no room). */
+	private positionEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		const box = this.markClientBox(ed.pageNumber, ed.markId);
+		const root = this.contentEl.getBoundingClientRect();
+		if (!box) {
+			ed.placeAt(root.width / 2 - ed.el.offsetWidth / 2, 80);
+			return;
+		}
+		const below = box.bottom - root.top + 8;
+		const fitsBelow = below + ed.el.offsetHeight < root.height - 8;
+		ed.placeAt(box.left - root.left, fitsBelow ? below : box.top - root.top - ed.el.offsetHeight - 8);
+	}
+
+	/** A mark's first rectangle in client (window) coordinates, if its page is on screen. */
+	private markClientBox(page: number, id: string): DOMRect | null {
+		const slot = this.slots[page - 1];
+		const box = slot?.layer?.markBox(id);
+		if (!slot || !box) return null;
+		const r = slot.el.getBoundingClientRect();
+		return new DOMRect(r.left + box.x, r.top + box.y, box.w, box.h);
+	}
+
+	private closeEditor(): void {
+		const ed = this.editor;
+		if (!ed) return;
+		ed.destroy(); // applies any text still being typed
+		this.editor = null;
+		const page = ed.pageNumber;
+		const after = this.findMark(page, ed.markId);
+		const before = this.editBefore;
+		this.editBefore = null;
+		if (before && after && versionOf(after) !== versionOf(before)) {
+			this.history.record(page, { kind: "update", before, after });
+			this.updateToolbar();
+		}
+		this.hideSideCard();
+		this.slots[page - 1]?.layer?.setEmphasis(null);
+		this.refreshPanel();
+	}
+
+	private changeMark(page: number, id: string, patch: MarkPatch): void {
+		const mark = this.findMark(page, id);
+		if (!mark || !this.canEdit()) return;
+		const next: Stroke = { ...mark, ...patch };
+		// Keep the files tidy: drop empty notes and the default style.
+		if (!next.note) delete next.note;
+		if (!next.sideNote) delete next.sideNote;
+		if (next.style === "highlight") delete next.style;
+		delete next.opacity; // marks are drawn by style
+		const r = replaceStroke(pageInk(this.doc, page), next);
+		if (!r.stored) return;
+		this.doc = withPageInk(this.doc, page, r.doc);
+		this.slots[page - 1]?.layer?.setInk(r.doc);
+		this.markDirty();
+		if (patch.color) this.toolbar.rememberMarkColor(patch.color);
+		if (patch.style) this.toolbar.rememberMarkStyle(patch.style);
+		this.editor?.update(r.stored);
+		this.showMarkFocus(page, id);
+		this.refreshPanel();
+	}
+
+	private deleteMark(page: number, id: string): void {
+		const mark = this.findMark(page, id);
+		this.editBefore = null; // the delete is its own undo step
+		this.closeEditor();
+		if (!mark) return;
+		this.history.record(page, { kind: "erase", strokes: [mark] });
+		this.applyPageInk(page, eraseStrokes(pageInk(this.doc, page), [id]));
+		this.refreshPanel();
+	}
+
+	onHover(layer: InkLayer, x: number | null, y: number | null): void {
+		if (this.editor) return; // the open editor owns the side card
+		const slot = this.layerPage.get(layer);
+		const mark = slot && x !== null && y !== null ? layer.highlightAt(x, y) : null;
+		const key = mark && slot ? { page: slot.n, id: mark.id } : null;
+		if (key?.id === this.hovered?.id && key?.page === this.hovered?.page) return;
+		if (this.hovered) this.slots[this.hovered.page - 1]?.layer?.setEmphasis(null);
+		this.hovered = key;
+		if (key) this.showMarkFocus(key.page, key.id);
+		else this.hideSideCard();
+	}
+
+	/** Outlines the mark and shows its side card next to the page. */
+	private showMarkFocus(page: number, id: string): void {
+		const slot = this.slots[page - 1];
+		const mark = this.findMark(page, id);
+		if (!slot?.layer || !mark) {
+			this.hideSideCard();
+			return;
+		}
+		slot.layer.setEmphasis(id);
+		const box = slot.layer.markBox(id);
+		if (!box) return;
+
+		const sc = this.scrollerEl;
+		if (!this.sideCard) {
+			this.connector = sc.createDiv({ cls: "inkwell-side-connector" });
+			this.sideCard = sc.createDiv({ cls: "inkwell-side-card" });
+			this.sideCard.addEventListener("click", () => {
+				const target = this.hovered ?? (this.editor ? { page: this.editor.pageNumber, id: this.editor.markId } : null);
+				if (target && !this.editor) this.openEditor(target.page, target.id, false);
+			});
+		}
+		const card = this.sideCard;
+		fillSideCard(card, page, mark, this.editor !== null);
+
+		// Page position in scroll coordinates (the scroller is the pages' offsetParent).
+		const pageLeft = slot.el.offsetLeft;
+		const pageTop = slot.el.offsetTop;
+		const pageWidth = slot.el.offsetWidth;
+		const viewLeft = sc.scrollLeft;
+		const viewRight = sc.scrollLeft + sc.clientWidth;
+		const gap = 12;
+		const roomRight = viewRight - (pageLeft + pageWidth) - gap * 2;
+		const roomLeft = pageLeft - viewLeft - gap * 2;
+		const width = Math.min(240, Math.max(roomRight, roomLeft, 180));
+		card.style.width = `${width}px`;
+		let left: number;
+		let side: "left" | "right" | "over";
+		if (roomRight >= 160) {
+			left = pageLeft + pageWidth + gap;
+			side = "right";
+		} else if (roomLeft >= 160) {
+			left = pageLeft - gap - width;
+			side = "left";
+		} else {
+			// No margin on screen: float the card over the page's right edge.
+			left = Math.min(viewRight - width - gap, pageLeft + pageWidth - width - gap);
+			side = "over";
+		}
+		const markTop = pageTop + box.y;
+		const top = Math.max(pageTop, markTop - 8);
+		card.style.left = `${left}px`;
+		card.style.top = `${top}px`;
+		card.toggleClass("is-over", side === "over");
+
+		// A thin line from the card to the mark.
+		const line = this.connector;
+		if (line) {
+			line.style.setProperty("--inkwell-swatch", mark.color);
+			if (side === "over") {
+				line.hide();
+			} else {
+				line.show();
+				const startX = side === "right" ? left : left + width;
+				const startY = top + 14;
+				const endX = pageLeft + box.x + (side === "right" ? box.w : 0);
+				const endY = markTop + box.h / 2;
+				const dx = endX - startX;
+				const dy = endY - startY;
+				line.style.left = `${startX}px`;
+				line.style.top = `${startY}px`;
+				line.style.width = `${Math.hypot(dx, dy)}px`;
+				line.style.transform = `rotate(${Math.atan2(dy, dx)}rad)`;
+			}
+		}
+	}
+
+	private hideSideCard(): void {
+		this.sideCard?.remove();
+		this.connector?.remove();
+		this.sideCard = null;
+		this.connector = null;
+	}
+
+	private toggleMarkList(): void {
+		if (this.panel) {
+			this.panel.destroy();
+			this.panel = null;
+			this.toolbar.setButtonActive("marks", false);
+			return;
+		}
+		this.panel = new MarkListPanel(
+			this.contentEl,
+			{
+				open: (entry) => this.revealMark(entry.page, entry.mark.id),
+				close: () => this.toggleMarkList(),
+			},
+			(entries, query) => filterMarks(entries, query, markStyleLabel),
+		);
+		this.toolbar.setButtonActive("marks", true);
+		this.refreshPanel();
+	}
+
+	private refreshPanel(): void {
+		this.panel?.setEntries(listMarks(this.doc), this.editor?.markId ?? null);
+	}
+
+	/** Scrolls a mark into view and opens its editor. */
+	private revealMark(page: number, id: string): void {
+		const slot = this.slots[page - 1];
+		if (!slot) return;
+		const mark = this.findMark(page, id);
+		const y = mark?.rects ? mark.rects[1] * this.cssScale() : 0;
+		const sc = this.scrollerEl;
+		sc.scrollTop = slot.el.offsetTop + y - sc.clientHeight / 3;
+		// The page may need a frame to get its ink layer.
+		let tries = 0;
+		const tryOpen = () => {
+			if (this.slots[page - 1]?.layer || tries++ > 10) this.openEditor(page, id, false);
+			else window.requestAnimationFrame(tryOpen);
+		};
+		window.requestAnimationFrame(tryOpen);
 	}
 
 	/** Loads the text runs of a page once (shared by every selection on it). */
@@ -264,37 +515,6 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			}
 		})();
 		return slot.textLoading;
-	}
-
-	private showHighlightMenu(slot: PageSlot, mark: Stroke, clientX: number, clientY: number): void {
-		const menu = new Menu();
-		const text = mark.text ?? "";
-		if (text) {
-			menu.addItem((item) =>
-				item
-					.setTitle(t("copyText"))
-					.setIcon("copy")
-					.onClick(() => void this.copy(text)),
-			);
-			menu.addItem((item) =>
-				item
-					.setTitle(t("copyQuote"))
-					.setIcon("quote")
-					.onClick(() => void this.copy(this.quoteWithLink(text, slot.n))),
-			);
-		}
-		menu.addItem((item) =>
-			item
-				.setTitle(t("deleteHighlight"))
-				.setIcon("trash-2")
-				.onClick(() => {
-					const ink = pageInk(this.doc, slot.n);
-					if (!ink.strokes.some((s) => s.id === mark.id)) return;
-					this.history.record(slot.n, { kind: "erase", strokes: [mark] });
-					this.applyPageInk(slot.n, eraseStrokes(ink, [mark.id]));
-				}),
-		);
-		menu.showAtPosition({ x: clientX, y: clientY });
 	}
 
 	/** "> quoted text" followed by a link that opens the PDF at this page. */
@@ -323,6 +543,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 	}
 
 	private onToolChange(tool: Tool): void {
+		this.closeEditor();
 		this.contentEl.toggleClass("is-text-tool", tool === "text");
 		// Prepare the text of the pages on screen so the first drag responds at once.
 		if (tool === "text") for (const s of this.slots) if (s.layer) void this.loadText(s);
@@ -347,6 +568,7 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 				{ id: "zoomOut", icon: "zoom-out", label: t("zoomOut"), onClick: () => this.setZoom(stepZoom(this.zoom, -1)) },
 				{ id: "zoomIn", icon: "zoom-in", label: t("zoomIn"), onClick: () => this.setZoom(stepZoom(this.zoom, 1)) },
 				{ id: "fitWidth", icon: "move-horizontal", label: t("fitWidth"), onClick: () => this.setZoom(1) },
+				{ id: "marks", icon: "list", label: t("markList"), onClick: () => this.toggleMarkList() },
 			],
 		});
 		this.addChild(this.toolbar);
@@ -362,11 +584,31 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		});
 
 		this.registerDomEvent(root.ownerDocument, "keydown", (e) => {
-			if (e.key === "Escape" && this.toolbar.handleEscape()) {
-				e.preventDefault();
-				e.stopPropagation();
+			if (e.key !== "Escape" || !root.isShown()) return;
+			if (this.toolbar.handleEscape()) {
+				// closed a toolbar popover
+			} else if (this.editor) {
+				this.closeEditor();
+			} else if (this.panel) {
+				this.toggleMarkList();
+			} else {
+				return;
 			}
+			e.preventDefault();
+			e.stopPropagation();
 		});
+		// Tapping outside the mark editor closes it (the edit becomes one undo step).
+		this.registerDomEvent(
+			root,
+			"pointerdown",
+			(e) => {
+				const target = e.target as Node | null;
+				if (!this.editor || !target) return;
+				if (this.editor.el.contains(target) || this.sideCard?.contains(target)) return;
+				this.closeEditor();
+			},
+			{ capture: true },
+		);
 		// Ctrl/Cmd + wheel zooms (and trackpad pinch, which browsers report the same way).
 		this.registerDomEvent(
 			this.scrollerEl,
@@ -378,7 +620,16 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			},
 			{ passive: false },
 		);
-		this.registerDomEvent(this.scrollerEl, "scroll", () => this.updateIndicator(), { passive: true });
+		this.registerDomEvent(
+			this.scrollerEl,
+			"scroll",
+			() => {
+				this.updateIndicator();
+				// The editor floats over the view, so it follows its mark while scrolling.
+				if (this.editor) this.positionEditor();
+			},
+			{ passive: true },
+		);
 
 		const ro = new ResizeObserver(() => this.relayout());
 		ro.observe(this.scrollerEl);
@@ -393,6 +644,9 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 	}
 
 	async onClose(): Promise<void> {
+		this.closeEditor();
+		this.panel?.destroy();
+		this.panel = null;
 		this.loadToken++;
 		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
 		this.saveTimer = null;
@@ -545,6 +799,10 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		this.scheduleRender();
 		this.updateToolbar();
 		this.updateIndicator();
+		// Pages moved: re-place the side card and editor.
+		const focus = this.editor ? { page: this.editor.pageNumber, id: this.editor.markId } : this.hovered;
+		if (focus) this.showMarkFocus(focus.page, focus.id);
+		if (this.editor) this.positionEditor();
 	}
 
 	private setZoom(z: number): void {
@@ -691,22 +949,26 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 		if (slot?.layer) slot.layer.setInk(ink);
 		else this.scrollToPage(n);
 		this.markDirty();
+		this.refreshPanel();
 	}
 
 	private undo(): void {
 		if (!this.canEdit()) return;
+		this.closeEditor(); // an open edit becomes its own step first
 		const step = this.history.undo((n) => pageInk(this.doc, n));
 		if (step) this.applyPageInk(step.page, step.ink);
 	}
 
 	private redo(): void {
 		if (!this.canEdit()) return;
+		this.closeEditor();
 		const step = this.history.redo((n) => pageInk(this.doc, n));
 		if (step) this.applyPageInk(step.page, step.ink);
 	}
 
 	private clearCurrentPage(): void {
 		if (!this.canEdit()) return;
+		this.closeEditor();
 		const n = this.currentPage();
 		const ink = pageInk(this.doc, n);
 		if (ink.strokes.length === 0) return;
@@ -775,6 +1037,17 @@ export class PdfInkView extends ItemView implements InkLayerHost {
 			const b = pageInk(next, s.n);
 			if (!sameInk(pageInk(before, s.n), b)) s.layer.setInk(b);
 		}
+		// Another device may have edited or deleted the mark being edited here.
+		const ed = this.editor;
+		if (ed) {
+			const mark = this.findMark(ed.pageNumber, ed.markId);
+			if (mark) ed.update(mark);
+			else {
+				this.editBefore = null;
+				this.closeEditor();
+			}
+		}
+		this.refreshPanel();
 	}
 
 	/** Called by the plugin when the ink file changed on disk (sync, another pane, or our own save). */

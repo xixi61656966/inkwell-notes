@@ -1,6 +1,38 @@
 import { describe, expect, it } from "vitest";
-import { addStrokes, eraseStrokes, History, PagedHistory } from "../src/history";
+import { addStrokes, eraseStrokes, History, PagedHistory, replaceStroke } from "../src/history";
 import { createDoc, InkDoc, mergeDocs, PageInk, Stroke } from "../src/model";
+
+describe("editing marks", () => {
+	const mark: Stroke = { id: "m", color: "#ffb300", width: 0, points: [], createdAt: 10, rects: [0, 0, 10, 10], text: "hi" };
+
+	it("replaces a mark with a later version that wins merges", () => {
+		const doc = addStrokes(createDoc(600), [mark]).doc;
+		const r = replaceStroke(doc, { ...mark, note: "important" }, 5);
+		expect(r.stored!.note).toBe("important");
+		expect(r.stored!.updatedAt).toBe(11); // later than createdAt even with an early clock
+		expect(mergeDocs(doc, r.doc).strokes[0].note).toBe("important");
+		expect(mergeDocs(r.doc, doc).strokes[0].note).toBe("important");
+	});
+
+	it("does not resurrect an erased mark", () => {
+		const erased = eraseStrokes(addStrokes(createDoc(600), [mark]).doc, ["m"]);
+		expect(replaceStroke(erased, { ...mark, note: "x" }).stored).toBeNull();
+	});
+
+	it("undoes and redoes an edit, each time winning over the previous version", () => {
+		const h = new History();
+		const doc = addStrokes(createDoc(600), [mark]).doc;
+		const r = replaceStroke(doc, { ...mark, color: "#1a5cff" }, 100);
+		h.record({ kind: "update", before: doc.strokes[0], after: r.stored! });
+		const undone = h.undo(r.doc)!;
+		expect(undone.strokes[0].color).toBe("#ffb300");
+		// The other device still has the blue version; the undo must win.
+		expect(mergeDocs(undone, r.doc).strokes[0].color).toBe("#ffb300");
+		const redone = h.redo(undone)!;
+		expect(redone.strokes[0].color).toBe("#1a5cff");
+		expect(mergeDocs(redone, undone).strokes[0].color).toBe("#1a5cff");
+	});
+});
 
 describe("PagedHistory", () => {
 	function pages(): Map<number, PageInk> {

@@ -175,6 +175,353 @@
 	width: 28px;
 }
 
+/* ----- Text mark styles (previewed on "Ab") ----- */
+
+.inkwell-style-glyph {
+	display: none;
+	font-size: 13px;
+	font-weight: 600;
+	line-height: 1.2;
+	padding: 0 3px;
+	color: var(--text-normal);
+	border: 1.5px solid transparent;
+	border-radius: 2px;
+	text-decoration-color: var(--inkwell-swatch, #ffb300);
+	text-decoration-thickness: 2px;
+	pointer-events: none;
+}
+
+.inkwell-style-option .inkwell-style-glyph,
+.inkwell-width-button.is-style-mode .inkwell-style-glyph {
+	display: inline-block;
+}
+
+.inkwell-width-button.is-style-mode .inkwell-width-line {
+	display: none;
+}
+
+.inkwell-style-glyph.is-highlight {
+	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 45%, transparent);
+}
+.inkwell-style-glyph.is-underline {
+	text-decoration-line: underline;
+}
+.inkwell-style-glyph.is-dashed {
+	text-decoration-line: underline;
+	text-decoration-style: dashed;
+}
+.inkwell-style-glyph.is-dotted {
+	text-decoration-line: underline;
+	text-decoration-style: dotted;
+}
+.inkwell-style-glyph.is-strike {
+	text-decoration-line: line-through;
+}
+.inkwell-style-glyph.is-box {
+	border-color: var(--inkwell-swatch, #ffb300);
+}
+.inkwell-style-glyph.is-comment {
+	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 22%, transparent);
+	box-shadow: inset -5px 5px 0 -2px var(--inkwell-swatch, #ffb300);
+}
+
+.inkwell-popover-style {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	max-width: 260px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option,
+.inkwell-mark-editor button.inkwell-style-option {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 40px;
+	height: 34px;
+	padding: 0 4px;
+	border: 2px solid transparent;
+	border-radius: 8px;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option:hover,
+.inkwell-mark-editor button.inkwell-style-option:hover {
+	background: var(--background-modifier-hover);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option.is-active,
+.inkwell-mark-editor button.inkwell-style-option.is-active {
+	border-color: var(--interactive-accent);
+}
+
+/* ----- Mark editor (PDF) ----- */
+
+.inkwell-mark-editor {
+	position: absolute;
+	z-index: 6;
+	width: 300px;
+	max-width: calc(100% - 16px);
+	padding: 10px;
+	border-radius: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.inkwell-mark-editor.is-compact {
+	width: auto;
+}
+
+.inkwell-mark-chrome {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-mark-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 2px;
+}
+
+.inkwell-mark-editor button.inkwell-swatch {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 30px;
+	height: 30px;
+	min-width: 30px;
+	padding: 0;
+	border: 2px solid transparent;
+	border-radius: 50%;
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell-mark-editor button.inkwell-swatch.is-active {
+	border-color: var(--interactive-accent);
+}
+
+.inkwell-mark-quote {
+	max-height: 7.5em;
+	overflow: auto;
+	padding: 6px 8px;
+	border-left: 3px solid var(--background-modifier-border);
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+	line-height: 1.5;
+	white-space: pre-wrap;
+}
+
+.inkwell-mark-field {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.inkwell-mark-field-label {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.inkwell-mark-field textarea {
+	width: 100%;
+	resize: vertical;
+	font-size: var(--font-ui-small);
+}
+
+.inkwell-mark-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.inkwell-mark-editor button.inkwell-mark-action {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	font-size: var(--font-ui-smaller);
+	height: auto;
+}
+
+.inkwell-mark-action-icon {
+	display: inline-flex;
+}
+
+.inkwell-mark-action-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* ----- Side card beside the page ----- */
+
+.inkwell-side-card {
+	position: absolute;
+	z-index: 4;
+	box-sizing: border-box;
+	padding: 8px 10px;
+	border-radius: 10px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	border-left: 4px solid var(--inkwell-swatch, #ffb300);
+	box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.15));
+	font-size: var(--font-ui-smaller);
+	line-height: 1.45;
+	cursor: pointer;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-side-card.is-over {
+	opacity: 0.96;
+}
+
+.inkwell-side-meta {
+	display: flex;
+	justify-content: space-between;
+	gap: 6px;
+	color: var(--text-muted);
+}
+
+.inkwell-side-kind {
+	color: var(--inkwell-swatch, #ffb300);
+	font-weight: 600;
+}
+
+.inkwell-side-section {
+	display: flex;
+	flex-direction: column;
+}
+
+.inkwell-side-label {
+	color: var(--text-faint);
+	font-size: 0.9em;
+}
+
+.inkwell-side-value {
+	color: var(--text-normal);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-line-clamp: 6;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.inkwell-side-value.is-empty {
+	color: var(--text-faint);
+	font-style: italic;
+}
+
+.inkwell-side-connector {
+	position: absolute;
+	z-index: 3;
+	height: 1.5px;
+	transform-origin: 0 50%;
+	background: var(--inkwell-swatch, #ffb300);
+	opacity: 0.8;
+	pointer-events: none;
+}
+
+/* ----- Annotation list panel ----- */
+
+.inkwell-mark-panel {
+	position: absolute;
+	z-index: 5;
+	top: 58px;
+	right: 8px;
+	bottom: 8px;
+	width: 300px;
+	max-width: calc(100% - 16px);
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px;
+	border-radius: 12px;
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+}
+
+.inkwell-mark-panel-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+}
+
+.inkwell-mark-search {
+	width: 100%;
+}
+
+.inkwell-mark-list {
+	flex: 1 1 auto;
+	overflow-y: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.inkwell-mark-panel button.inkwell-mark-card {
+	display: flex;
+	flex-direction: column;
+	align-items: stretch;
+	gap: 3px;
+	height: auto;
+	padding: 8px 10px;
+	text-align: left;
+	white-space: normal;
+	border-radius: 8px;
+	border-left: 4px solid var(--inkwell-swatch, #ffb300);
+	background: var(--background-secondary);
+	box-shadow: none;
+	cursor: pointer;
+}
+
+.inkwell-mark-panel button.inkwell-mark-card:hover,
+.inkwell-mark-panel button.inkwell-mark-card.is-active {
+	background: var(--background-modifier-hover);
+}
+
+.inkwell-mark-card-meta {
+	display: flex;
+	gap: 8px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.inkwell-mark-card-quote {
+	font-size: var(--font-ui-small);
+	color: var(--text-normal);
+}
+
+.inkwell-mark-card-note,
+.inkwell-mark-card-side {
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.inkwell-mark-card-side {
+	font-style: italic;
+}
+
+.inkwell-mark-empty {
+	color: var(--text-faint);
+	text-align: center;
+	padding: 24px 8px;
+}
+
 /* ----- Footer ----- */
 
 .inkwell-footer {

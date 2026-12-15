@@ -3,6 +3,8 @@ import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
 import { AUTO_COLOR, DEFAULT_PALETTE, isHexColor, MAX_PALETTE, nextColorToAdd, sanitizePalette } from "./palette";
 import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
+import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
+import { MARK_STYLES, MarkStyle } from "./model";
 
 export interface InkwellSettings {
 	/** UI language; "auto" follows Obsidian's language. */
@@ -25,6 +27,9 @@ export interface InkwellSettings {
 	highlighterColor: string;
 	/** Highlighter width in logical units. */
 	highlighterWidth: number;
+	/** Color and style for new PDF text marks. */
+	markColor: string;
+	markStyle: MarkStyle;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -39,6 +44,8 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	penColor: AUTO_COLOR,
 	highlighterColor: DEFAULT_HIGHLIGHTER_COLOR,
 	highlighterWidth: 16,
+	markColor: DEFAULT_MARK_COLOR,
+	markStyle: DEFAULT_MARK_STYLE,
 };
 
 function isToolColor(value: unknown): value is string {
@@ -62,6 +69,9 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.highlighterWidth !== "number" || !(s.highlighterWidth > 0)) {
 		s.highlighterWidth = DEFAULT_SETTINGS.highlighterWidth;
 	}
+	if (!isHexColor(s.markColor)) s.markColor = DEFAULT_SETTINGS.markColor;
+	else s.markColor = s.markColor.toLowerCase();
+	if (!(MARK_STYLES as readonly string[]).includes(s.markStyle)) s.markStyle = DEFAULT_SETTINGS.markStyle;
 	return s;
 }
 

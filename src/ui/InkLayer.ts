@@ -1,7 +1,8 @@
 import { Component } from "obsidian";
 import { InkPoint, normalizePressure, rectsHit, smoothInput, strokeOutline, strokesHitAlong } from "../geometry";
 import { InputRouter, PointerAction } from "../input";
-import { newStrokeId, PageInk, roundPoints, Stroke } from "../model";
+import { MARK_FILL_OPACITY } from "../marks";
+import { MarkStyle, newStrokeId, PageInk, roundPoints, Stroke } from "../model";
 import { AUTO_COLOR } from "../palette";
 import type { InkToolbar } from "./InkToolbar";
 
@@ -32,6 +33,8 @@ export interface InkLayerHost {
 		y: number,
 		info: { clientX: number; clientY: number; moved: boolean },
 	): void;
+	/** Mouse hovering (no button pressed) at (x, y) in logical units, or null when it leaves. */
+	onHover?(layer: InkLayer, x: number | null, y: number | null): void;
 }
 
 interface ActivePointer {
@@ -77,7 +80,9 @@ export class InkLayer extends Component {
 	} | null = null;
 	private erased: Stroke[] = [];
 	/** Live text selection shown while dragging with the text tool. */
-	private preview: { rects: number[]; color: string; opacity: number } | null = null;
+	private preview: { rects: number[]; color: string; style: MarkStyle } | null = null;
+	/** A mark drawn with an outline (hovered, or open in the editor). */
+	private emphasis: string | null = null;
 
 	constructor(
 		parent: HTMLElement,
@@ -108,6 +113,9 @@ export class InkLayer extends Component {
 		this.registerDomEvent(c, "pointermove", (e) => this.onPointerMove(e));
 		this.registerDomEvent(c, "pointerup", (e) => this.onPointerEnd(e));
 		this.registerDomEvent(c, "pointercancel", (e) => this.onPointerEnd(e));
+		this.registerDomEvent(c, "pointerleave", (e) => {
+			if (e.pointerType === "mouse") this.host.onHover?.(this, null, null);
+		});
 	}
 
 	onunload(): void {
@@ -133,8 +141,8 @@ export class InkLayer extends Component {
 	/** Stores the result of `onStroke` and paints the new strokes. */
 	acceptStroke(ink: PageInk, added: Stroke[]): void {
 		this.ink = ink;
-		// See-through strokes go underneath the ink, so they need a full repaint.
-		if (added.some((s) => s.opacity !== undefined)) {
+		// Marks and see-through strokes go underneath the ink, so they need a full repaint.
+		if (added.some((s) => s.opacity !== undefined || s.rects !== undefined)) {
 			this.redraw();
 			return;
 		}
@@ -164,9 +172,24 @@ export class InkLayer extends Component {
 	}
 
 	/** Shows (or clears, with null) the selection rectangles of a text drag. */
-	setPreview(rects: number[] | null, color = "#ffd43b", opacity = 0.35): void {
-		this.preview = rects && rects.length ? { rects, color, opacity } : null;
+	setPreview(rects: number[] | null, color = "#ffb300", style: MarkStyle = "highlight"): void {
+		this.preview = rects && rects.length ? { rects, color, style } : null;
 		this.schedulePresent();
+	}
+
+	/** Outlines one mark (or none) to show it is hovered or being edited. */
+	setEmphasis(id: string | null): void {
+		if (this.emphasis === id) return;
+		this.emphasis = id;
+		this.schedulePresent();
+	}
+
+	/** Bounding box of a mark's first rectangle in CSS pixels relative to the canvas, if present. */
+	markBox(id: string): { x: number; y: number; w: number; h: number } | null {
+		const s = this.ink.strokes.find((m) => m.id === id);
+		if (!s?.rects || s.rects.length < 4) return null;
+		const k = this.scale;
+		return { x: s.rects[0] * k, y: s.rects[1] * k, w: s.rects[2] * k, h: s.rects[3] * k };
 	}
 
 	/** The topmost text highlight at (x, y) in logical units, if any. */
@@ -222,12 +245,13 @@ export class InkLayer extends Component {
 		this.applyTransform(ctx);
 		this.autoColor = this.readThemeColor();
 		const live = new Set<string>();
-		// See-through strokes (highlighter) first, so ink stays crisp on top of them.
+		// Text marks and see-through strokes (highlighter) first, so ink stays crisp on top of them.
+		const underneath = (s: Stroke) => s.rects !== undefined || s.opacity !== undefined;
 		for (const s of this.ink.strokes) {
 			live.add(s.id);
-			if (s.opacity !== undefined) this.fillStroke(ctx, s, true);
+			if (underneath(s)) this.fillStroke(ctx, s, true);
 		}
-		for (const s of this.ink.strokes) if (s.opacity === undefined) this.fillStroke(ctx, s, true);
+		for (const s of this.ink.strokes) if (!underneath(s)) this.fillStroke(ctx, s, true);
 		for (const id of [...this.pathCache.keys()]) if (!live.has(id)) this.pathCache.delete(id);
 	}
 
@@ -246,10 +270,23 @@ export class InkLayer extends Component {
 		}
 		if (this.preview) {
 			this.applyTransform(ctx);
-			ctx.fillStyle = this.preview.color === AUTO_COLOR ? this.autoColor : this.preview.color;
-			ctx.globalAlpha = this.preview.opacity;
-			ctx.fill(rectsPath(this.preview.rects));
-			ctx.globalAlpha = 1;
+			const p = this.preview;
+			drawMark(ctx, p.rects, p.color === AUTO_COLOR ? this.autoColor : p.color, p.style, false);
+		}
+		if (this.emphasis) {
+			const s = this.ink.strokes.find((m) => m.id === this.emphasis);
+			if (s?.rects) {
+				this.applyTransform(ctx);
+				const pad = 2 / (this.scale || 1);
+				ctx.save();
+				ctx.strokeStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
+				ctx.lineWidth = 1.5 / (this.scale || 1);
+				ctx.setLineDash([4 / (this.scale || 1), 3 / (this.scale || 1)]);
+				for (let i = 0; i + 3 < s.rects.length; i += 4) {
+					ctx.strokeRect(s.rects[i] - pad, s.rects[i + 1] - pad, s.rects[i + 2] + 2 * pad, s.rects[i + 3] + 2 * pad);
+				}
+				ctx.restore();
+			}
 		}
 	}
 
@@ -263,9 +300,14 @@ export class InkLayer extends Component {
 	}
 
 	private fillStroke(ctx: CanvasRenderingContext2D, s: Stroke, cache: boolean): void {
+		if (s.rects) {
+			const color = s.color === AUTO_COLOR ? this.autoColor : s.color;
+			drawMark(ctx, s.rects, color, s.style ?? "highlight", Boolean(s.note || s.sideNote));
+			return;
+		}
 		let path = cache ? this.pathCache.get(s.id) : undefined;
 		if (!path) {
-			path = s.rects ? rectsPath(s.rects) : outlinePath(strokeOutline(s.points, s.width));
+			path = outlinePath(strokeOutline(s.points, s.width));
 			if (cache) this.pathCache.set(s.id, path);
 		}
 		ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
@@ -349,7 +391,13 @@ export class InkLayer extends Component {
 
 	private onPointerMove(e: PointerEvent): void {
 		const a = this.active.get(e.pointerId);
-		if (!a) return;
+		if (!a) {
+			if (e.pointerType === "mouse" && e.buttons === 0 && this.host.onHover) {
+				const { x, y } = this.toLogical(e);
+				this.host.onHover(this, x, y);
+			}
+			return;
+		}
 		e.preventDefault();
 		if (Math.hypot(e.clientX - a.startX, e.clientY - a.startY) > 4) a.moved = true;
 		if (a.action === "select") {
@@ -431,6 +479,87 @@ export class InkLayer extends Component {
 		this.erased.push(...strokes);
 		this.host.onErase(this, strokes);
 	}
+}
+
+/**
+ * Draws a text mark (one rectangle per line) in one of the seven styles.
+ * `annotated` adds a small dot at the end when the mark carries a note.
+ */
+function drawMark(
+	ctx: CanvasRenderingContext2D,
+	rects: readonly number[],
+	color: string,
+	style: MarkStyle,
+	annotated: boolean,
+): void {
+	ctx.save();
+	ctx.fillStyle = color;
+	ctx.strokeStyle = color;
+	const fill = MARK_FILL_OPACITY[style];
+	if (style === "highlight" || style === "comment") {
+		ctx.globalAlpha = fill;
+		ctx.fill(rectsPath(rects));
+		ctx.globalAlpha = 1;
+	}
+	for (let i = 0; i + 3 < rects.length; i += 4) {
+		const [x, y, w, h] = [rects[i], rects[i + 1], rects[i + 2], rects[i + 3]];
+		const t = Math.max(0.8, h * 0.08);
+		ctx.lineWidth = t;
+		ctx.setLineDash([]);
+		ctx.lineCap = "butt";
+		switch (style) {
+			case "underline":
+			case "dashed":
+			case "dotted": {
+				if (style === "dashed") ctx.setLineDash([t * 4, t * 2.5]);
+				if (style === "dotted") {
+					ctx.lineCap = "round";
+					ctx.setLineDash([0.01, t * 2.2]);
+				}
+				const ly = y + h - t * 0.8;
+				ctx.beginPath();
+				ctx.moveTo(x, ly);
+				ctx.lineTo(x + w, ly);
+				ctx.stroke();
+				break;
+			}
+			case "strike": {
+				const ly = y + h * 0.52;
+				ctx.beginPath();
+				ctx.moveTo(x, ly);
+				ctx.lineTo(x + w, ly);
+				ctx.stroke();
+				break;
+			}
+			case "box":
+				ctx.strokeRect(x - t / 2, y - t / 2, w + t, h + t);
+				break;
+			case "comment": {
+				// A small folded-corner tab at the end of the last line.
+				if (i + 4 >= rects.length) {
+					const s = Math.min(h * 0.55, 8);
+					ctx.beginPath();
+					ctx.moveTo(x + w, y);
+					ctx.lineTo(x + w + s, y);
+					ctx.lineTo(x + w, y + s);
+					ctx.closePath();
+					ctx.fill();
+				}
+				break;
+			}
+			default:
+				break;
+		}
+	}
+	if (annotated && rects.length >= 4) {
+		// A dot after the last line: this mark has a note.
+		const n = rects.length - 4;
+		const r = Math.max(1.5, rects[n + 3] * 0.16);
+		ctx.beginPath();
+		ctx.arc(rects[n] + rects[n + 2] + r * 1.6, rects[n + 1] + r, r, 0, Math.PI * 2);
+		ctx.fill();
+	}
+	ctx.restore();
 }
 
 /** Rectangles (flat x, y, w, h) as one path, with slightly rounded corners. */
