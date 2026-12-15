@@ -13,6 +13,9 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - Pressure-sensitive pen and a see-through highlighter that sits underneath your ink. Each keeps its own color and thickness (five presets each).
 - Ten colors plus one that follows the theme's text color, and a picker for any other color. You can add, remove or change the palette in settings.
 - Clearing the canvas takes two taps and can be undone.
+- **Lasso**: circle strokes to select them, then drag to move, drag the corner handle to resize, or use the bar to recolor, duplicate, copy, cut or delete. Tap empty space to paste. Works on canvases and PDFs.
+- **Shape recognition**: pause the pen for half a second at the end of a stroke and it becomes a clean straight line (snapped horizontal, vertical or 45° when close), triangle, rectangle, circle or ellipse. Can be turned off in settings.
+- **Paper**: blank, lined, grid, dots or Cornell paper in three spacings and seven colors (including a dark board), per canvas, from the paper button under the canvas. Any choice can become the default for new canvases.
 - Pen and finger are told apart: the stylus and the mouse write, a finger scrolls the note. A palm resting on the screen while you write is ignored. You can change this in settings so that fingers also draw.
 - The eraser end or button of a stylus erases.
 - Merge-friendly storage. Each stroke has a unique id, and erased strokes are remembered. When two devices edit the same canvas, each save merges with the file on disk instead of overwriting it.
@@ -21,7 +24,7 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 
 - **PDF annotation, right in Obsidian's PDF reader**: write and mark text on any PDF in your vault. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
 
-Planned: exporting a PDF with the ink drawn in, lasso selection, shapes, text boxes.
+Planned: exporting a PDF or image with the ink drawn in, partial eraser, pen types (fountain pen, pencil), gestures (two-finger tap to undo), pinch zoom on canvases, text boxes, images and stickers.
 
 ## PDF annotation
 
@@ -34,6 +37,8 @@ Just open a PDF as usual. Inkwell adds a floating toolbar at the bottom of Obsid
 - Click or tap a mark to edit it: style, color, the quoted text, a **Note** and a **Side note**, copy the text or a quote with a page link, delete. A whole editing session is one undo step.
 - Marks with notes show a **side card** in the margin when you hover them or edit them — only where the margin has room, never on top of the page.
 - The **list** button shows every annotation in the PDF with search; click one to jump to it.
+- **Writable margins** (frame button, remembered per PDF): every page gets room to write around it — half a page on each side, a quarter page above and below. Turning margins off hides that ink; it is not deleted.
+- **Blank pages** (page-plus button): insert a blank handwriting page after the current page. Remove it with the × in its corner (two taps). The PDF file itself is never changed.
 - The pencil button in the reader's tab header (or the command **Show or hide Inkwell on this PDF**) hides the toolbar and ink, for plain reading.
 - Ink blends like a real marker on white paper. With Obsidian's themed (dark) PDF pages, ink keeps the theme's colors.
 
