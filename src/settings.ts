@@ -11,6 +11,8 @@ export interface InkwellSettings {
 	penWidth: number;
 	/** Eraser radius in logical units. */
 	eraserRadius: number;
+	/** Show a pencil button in each note's header. */
+	showHeaderButton: boolean;
 }
 
 export const DEFAULT_SETTINGS: InkwellSettings = {
@@ -19,6 +21,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	defaultHeight: 600,
 	penWidth: 3,
 	eraserRadius: 12,
+	showHeaderButton: true,
 };
 
 export function sanitizeSettings(raw: unknown): InkwellSettings {
@@ -30,6 +33,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	}
 	if (typeof s.penWidth !== "number" || !(s.penWidth > 0)) s.penWidth = DEFAULT_SETTINGS.penWidth;
 	if (typeof s.eraserRadius !== "number" || !(s.eraserRadius > 0)) s.eraserRadius = DEFAULT_SETTINGS.eraserRadius;
+	if (typeof s.showHeaderButton !== "boolean") s.showHeaderButton = DEFAULT_SETTINGS.showHeaderButton;
 	return s;
 }
 
@@ -62,6 +66,16 @@ export class InkwellSettingTab extends PluginSettingTab {
 						s.folder = value.trim() || DEFAULT_SETTINGS.folder;
 						await this.host.saveSettings();
 					}),
+			);
+
+		new Setting(containerEl)
+			.setName("Pencil button in note header")
+			.setDesc("Show a button at the top of each note that inserts a handwriting canvas.")
+			.addToggle((toggle) =>
+				toggle.setValue(s.showHeaderButton).onChange(async (value) => {
+					s.showHeaderButton = value;
+					await this.host.saveSettings();
+				}),
 			);
 
 		new Setting(containerEl)

@@ -1,5 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { blockText, joinVaultPath, newCanvasFileName, parseBlock } from "../src/codeblock";
+import {
+	appendBlock,
+	blockText,
+	joinVaultPath,
+	newCanvasFileName,
+	newNoteBaseName,
+	parseBlock,
+	uniqueNotePath,
+} from "../src/codeblock";
+
+describe("inserting into notes", () => {
+	const block = blockText("Inkwell/a.json");
+
+	it("appends after existing text with one blank line", () => {
+		expect(appendBlock("# Title\n\nText\n\n\n", block)).toBe(`# Title\n\nText\n\n${block}`);
+		expect(appendBlock("Text", block)).toBe(`Text\n\n${block}`);
+	});
+
+	it("uses the block alone for an empty note", () => {
+		expect(appendBlock("", block)).toBe(block);
+		expect(appendBlock("  \n", block)).toBe(block);
+	});
+
+	it("names new handwriting notes by date and avoids collisions", () => {
+		const base = newNoteBaseName(new Date(2026, 11, 14, 22, 5, 0));
+		expect(base).toBe("Handwriting 2026-12-14 22.05");
+		const taken = new Set(["Notes/Handwriting 2026-12-14 22.05.md", "Notes/Handwriting 2026-12-14 22.05 2.md"]);
+		expect(uniqueNotePath("Notes", base, (p) => taken.has(p))).toBe("Notes/Handwriting 2026-12-14 22.05 3.md");
+		expect(uniqueNotePath("", base, () => false)).toBe("Handwriting 2026-12-14 22.05.md");
+	});
+});
 
 describe("parseBlock", () => {
 	it("reads the file line", () => {

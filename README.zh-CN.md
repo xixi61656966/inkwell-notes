@@ -19,7 +19,11 @@ Inkwell 让你在 [Obsidian](https://obsidian.md) 的 Markdown 笔记里插入�
 
 ## 使用方法
 
-1. 在命令面板，或编辑器的右键/长按菜单里，执行 **Insert handwriting canvas**。
+1. 用下面任意一种方式插入画布：
+   - 点笔记右上角的**铅笔按钮**：编辑时插在光标处，阅读视图下加在笔记末尾。
+   - 点左侧边栏的**铅笔图标**，在弹出的菜单里选“插入到当前笔记”或“新建手写笔记”。
+   - 在编辑区右键（平板上长按），选 **Insert handwriting canvas**。
+   - 习惯用命令面板的话，也可以执行 **Insert handwriting canvas** 或 **New handwriting note**。
 2. 插件会新建 `Inkwell/ink-<日期>-<时间>-<id>.json`，并在笔记里插入：
 
    ````markdown

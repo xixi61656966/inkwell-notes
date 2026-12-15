@@ -19,7 +19,11 @@ Planned: PDF annotation, lasso selection, highlighter, zoom.
 
 ## Usage
 
-1. Run **Insert handwriting canvas** from the command palette or the editor's right-click / long-press menu.
+1. Add a canvas in any of these ways:
+   - Click the **pencil button** at the top right of a note. It inserts a canvas at the cursor, or at the end of the note in Reading view.
+   - Click the **pencil icon** in the left sidebar (ribbon). Its menu inserts a canvas into the current note or creates a new handwriting note.
+   - Right-click (long-press on a tablet) in the editor and pick **Insert handwriting canvas**.
+   - Use the command palette if you prefer: **Insert handwriting canvas** / **New handwriting note**.
 2. This creates `Inkwell/ink-<date>-<time>-<id>.json` and inserts:
 
    ````markdown

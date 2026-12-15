@@ -1,14 +1,29 @@
-import { Editor, normalizePath, Notice, Plugin, TFile } from "obsidian";
-import { blockText, CODE_BLOCK_LANGUAGE, joinVaultPath, newCanvasFileName, parseBlock } from "./codeblock";
+import { Editor, MarkdownView, Menu, normalizePath, Notice, Plugin, TFile } from "obsidian";
+import {
+	appendBlock,
+	blockText,
+	CODE_BLOCK_LANGUAGE,
+	joinVaultPath,
+	newCanvasFileName,
+	newNoteBaseName,
+	parseBlock,
+	uniqueNotePath,
+} from "./codeblock";
 import { CanvasHost, InkCanvasView } from "./InkCanvasView";
 import { createDoc } from "./model";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { InkStore } from "./store";
 
+const ICON = "pencil";
+const INSERT_LABEL = "Insert handwriting canvas";
+const NEW_NOTE_LABEL = "New handwriting note";
+
 export default class InkwellPlugin extends Plugin implements CanvasHost {
 	settings!: InkwellSettings;
 	store!: InkStore;
 	private readonly views = new Map<string, Set<InkCanvasView>>();
+	/** Pencil buttons added to note headers, so they can be removed again. */
+	private readonly headerButtons = new Map<MarkdownView, HTMLElement>();
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -26,22 +41,37 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 			ctx.addChild(new InkCanvasView(el, this, normalizePath(file)));
 		});
 
-		this.addCommand({
-			id: "insert-canvas",
-			name: "Insert handwriting canvas",
-			editorCallback: (editor) => this.insertCanvas(editor),
-		});
+		// Left sidebar button: a small menu with both actions.
+		this.addRibbonIcon(ICON, "Inkwell", (evt) => this.showRibbonMenu(evt));
 
+		// Pencil button in the header of every open note.
+		this.app.workspace.onLayoutReady(() => this.refreshHeaderButtons());
+		this.registerEvent(this.app.workspace.on("layout-change", () => this.refreshHeaderButtons()));
+		this.register(() => this.removeHeaderButtons());
+
+		// Right-click / long-press menu in the editor.
 		this.registerEvent(
 			this.app.workspace.on("editor-menu", (menu, editor) => {
 				menu.addItem((item) =>
 					item
-						.setTitle("Insert handwriting canvas")
-						.setIcon("pencil")
-						.onClick(() => this.insertCanvas(editor)),
+						.setTitle(INSERT_LABEL)
+						.setIcon(ICON)
+						.onClick(() => this.insertAtCursor(editor)),
 				);
 			}),
 		);
+
+		// Commands stay available for people who prefer the command palette or hotkeys.
+		this.addCommand({
+			id: "insert-canvas",
+			name: INSERT_LABEL,
+			editorCallback: (editor) => this.insertAtCursor(editor),
+		});
+		this.addCommand({
+			id: "new-handwriting-note",
+			name: NEW_NOTE_LABEL,
+			callback: () => this.createHandwritingNote(),
+		});
 
 		this.registerEvent(
 			this.app.vault.on("modify", (file) => {
@@ -53,6 +83,8 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 
 		this.addSettingTab(new InkwellSettingTab(this.app, this));
 	}
+
+	// ----- Canvas registry (used by InkCanvasView) -----
 
 	attachView(view: InkCanvasView): void {
 		let set = this.views.get(view.path);
@@ -70,18 +102,109 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 		if (set.size === 0) this.views.delete(view.path);
 	}
 
-	private async insertCanvas(editor: Editor): Promise<void> {
+	// ----- UI entry points -----
+
+	private showRibbonMenu(evt: MouseEvent): void {
+		const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+		const menu = new Menu();
+		menu.addItem((item) =>
+			item
+				.setTitle(view?.file ? `${INSERT_LABEL} into "${view.file.basename}"` : `${INSERT_LABEL} (open a note first)`)
+				.setIcon(ICON)
+				.setDisabled(!view?.file)
+				.onClick(() => {
+					if (view) void this.insertIntoView(view);
+				}),
+		);
+		menu.addItem((item) =>
+			item
+				.setTitle(NEW_NOTE_LABEL)
+				.setIcon("file-plus")
+				.onClick(() => this.createHandwritingNote()),
+		);
+		menu.showAtMouseEvent(evt);
+	}
+
+	/** Adds the header button to notes that lack it; removes all of them if the setting is off. */
+	refreshHeaderButtons(): void {
+		if (!this.settings.showHeaderButton) {
+			this.removeHeaderButtons();
+			return;
+		}
+		const open = new Set<MarkdownView>();
+		for (const leaf of this.app.workspace.getLeavesOfType("markdown")) {
+			const view = leaf.view;
+			if (!(view instanceof MarkdownView)) continue;
+			open.add(view);
+			if (this.headerButtons.has(view)) continue;
+			const button = view.addAction(ICON, INSERT_LABEL, () => void this.insertIntoView(view));
+			button.addClass("inkwell-header-button");
+			this.headerButtons.set(view, button);
+		}
+		// Forget views that were closed.
+		for (const view of [...this.headerButtons.keys()]) {
+			if (!open.has(view)) this.headerButtons.delete(view);
+		}
+	}
+
+	private removeHeaderButtons(): void {
+		for (const button of this.headerButtons.values()) button.remove();
+		this.headerButtons.clear();
+	}
+
+	// ----- Actions -----
+
+	/** Creates a new canvas file and returns its vault path, or null after telling the user why not. */
+	private async createCanvasFile(): Promise<string | null> {
 		try {
 			const name = newCanvasFileName(new Date());
 			const path = normalizePath(joinVaultPath(this.settings.folder, name));
 			await this.store.create(path, createDoc(this.settings.defaultHeight));
-			const cursor = editor.getCursor();
-			const prefix = cursor.ch > 0 ? "\n" : "";
-			editor.replaceSelection(prefix + blockText(path));
+			return path;
 		} catch (e) {
 			new Notice(`Inkwell: could not create canvas: ${(e as Error).message}`);
+			return null;
 		}
 	}
+
+	private async insertAtCursor(editor: Editor): Promise<void> {
+		const path = await this.createCanvasFile();
+		if (!path) return;
+		const prefix = editor.getCursor().ch > 0 ? "\n" : "";
+		editor.replaceSelection(prefix + blockText(path));
+	}
+
+	/** Inserts at the cursor when editing, or at the end of the note in reading view. */
+	private async insertIntoView(view: MarkdownView): Promise<void> {
+		const file = view.file;
+		if (!file) return;
+		if (view.getMode() === "source") {
+			await this.insertAtCursor(view.editor);
+			return;
+		}
+		const path = await this.createCanvasFile();
+		if (!path) return;
+		await this.app.vault.process(file, (data) => appendBlock(data, blockText(path)));
+		new Notice("Inkwell: canvas added at the end of the note.");
+	}
+
+	private async createHandwritingNote(): Promise<void> {
+		try {
+			const active = this.app.workspace.getActiveFile();
+			const folder = this.app.fileManager.getNewFileParent(active?.path ?? "");
+			const notePath = uniqueNotePath(folder.path, newNoteBaseName(new Date()), (p) =>
+				this.app.vault.getAbstractFileByPath(p) !== null,
+			);
+			const canvasPath = await this.createCanvasFile();
+			if (!canvasPath) return;
+			const note = await this.app.vault.create(notePath, blockText(canvasPath));
+			await this.app.workspace.getLeaf("tab").openFile(note);
+		} catch (e) {
+			new Notice(`Inkwell: could not create note: ${(e as Error).message}`);
+		}
+	}
+
+	// ----- Settings -----
 
 	async loadSettings(): Promise<void> {
 		this.settings = sanitizeSettings(await this.loadData());
@@ -89,5 +212,6 @@ export default class InkwellPlugin extends Plugin implements CanvasHost {
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);
+		this.refreshHeaderButtons();
 	}
 }
