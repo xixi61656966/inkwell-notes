@@ -85,31 +85,44 @@ export class MarkEditor {
 		}
 		this.el.empty();
 		this.el.toggleClass("is-compact", this.compact);
+		this.el.style.setProperty("--inkwell-swatch", this.mark.color);
+
+		// Header: the mark's color, what this is, and where.
+		const head = this.el.createDiv({ cls: "inkwell-mark-head" });
+		head.createSpan({ cls: "inkwell-mark-head-dot" });
+		head.createSpan({ cls: "inkwell-mark-head-title", text: t("editMark") });
+		head.createSpan({ cls: "inkwell-mark-head-page", text: t("pageN", { page: this.page }) });
+
 		this.el.createDiv({ cls: "inkwell-mark-chrome" });
 		this.renderChrome();
 
 		if (!this.compact) {
 			if (this.mark.text) {
-				this.el.createDiv({ cls: "inkwell-mark-quote", text: this.mark.text });
+				const quote = this.el.createDiv({ cls: "inkwell-mark-quote" });
+				setIcon(quote.createSpan({ cls: "inkwell-mark-quote-icon" }), "quote");
+				quote.createSpan({ cls: "inkwell-mark-quote-text", text: this.mark.text });
 			}
 			this.noteField(t("markNote"), "note", this.mark.note ?? "");
 			this.noteField(t("markSideNote"), "sideNote", this.mark.sideNote ?? "");
 		}
 
-		const actions = this.el.createDiv({ cls: "inkwell-mark-actions" });
+		// Footer: helpful actions on the left, delete apart on the right.
+		const footer = this.el.createDiv({ cls: "inkwell-mark-actions" });
+		const main = footer.createDiv({ cls: "inkwell-mark-actions-main" });
 		if (this.compact) {
-			this.actionButton(actions, "message-square-plus", t("markAddNote"), () => {
+			const add = this.actionButton(main, "message-square-plus", t("markAddNote"), () => {
 				this.compact = false;
 				this.render();
 				this.el.querySelector<HTMLTextAreaElement>("textarea")?.focus();
 			});
+			add.addClass("is-primary");
 		}
 		if (this.mark.text) {
-			this.actionButton(actions, "copy", t("copyText"), () => this.actions.copyText());
-			this.actionButton(actions, "quote", t("copyQuote"), () => this.actions.copyQuote());
+			this.actionButton(main, "copy", t("copyText"), () => this.actions.copyText());
+			this.actionButton(main, "quote", t("copyQuoteShort"), () => this.actions.copyQuote(), t("copyQuote"));
 		}
-		const del = this.actionButton(actions, "trash-2", t("deleteHighlight"), () => this.actions.remove());
-		del.addClass("mod-warning");
+		const del = this.actionButton(footer, "trash-2", "", () => this.actions.remove(), t("deleteHighlight"));
+		del.addClass("is-danger");
 	}
 
 	/** Style and color rows (re-rendered on every change). */
@@ -117,8 +130,10 @@ export class MarkEditor {
 		const chrome = this.el.querySelector<HTMLElement>(".inkwell-mark-chrome");
 		if (!chrome) return;
 		chrome.empty();
+		this.el.style.setProperty("--inkwell-swatch", this.mark.color);
 		const current = markStyleOf(this.mark);
-		const styles = chrome.createDiv({ cls: "inkwell-mark-row" });
+		chrome.createDiv({ cls: "inkwell-mark-section-label", text: t("markStyle") });
+		const styles = chrome.createDiv({ cls: "inkwell-mark-row inkwell-mark-styles" });
 		for (const style of MARK_STYLES) {
 			const b = styles.createEl("button", {
 				cls: "inkwell-style-option",
@@ -129,7 +144,8 @@ export class MarkEditor {
 			glyph.style.setProperty("--inkwell-swatch", this.mark.color);
 			b.addEventListener("click", () => this.apply({ style: style as MarkStyle }));
 		}
-		const colors = chrome.createDiv({ cls: "inkwell-mark-row" });
+		chrome.createDiv({ cls: "inkwell-mark-section-label", text: t("color") });
+		const colors = chrome.createDiv({ cls: "inkwell-mark-row inkwell-mark-colors" });
 		const choices = MARK_COLORS.includes(this.mark.color) ? MARK_COLORS : [...MARK_COLORS, this.mark.color];
 		for (const c of choices) {
 			const b = colors.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": c } });
@@ -163,7 +179,7 @@ export class MarkEditor {
 	private noteField(label: string, key: "note" | "sideNote", value: string): void {
 		const wrap = this.el.createEl("label", { cls: "inkwell-mark-field" });
 		wrap.createSpan({ cls: "inkwell-mark-field-label", text: label });
-		const area = wrap.createEl("textarea", { attr: { rows: key === "note" ? "3" : "2", placeholder: label } });
+		const area = wrap.createEl("textarea", { attr: { rows: key === "note" ? "3" : "2" } });
 		area.value = value;
 		area.addEventListener("input", () => {
 			this.pending[key] = area.value;
@@ -175,10 +191,18 @@ export class MarkEditor {
 		area.addEventListener("keydown", (e) => e.stopPropagation());
 	}
 
-	private actionButton(parent: HTMLElement, icon: string, label: string, onClick: () => void): HTMLButtonElement {
-		const b = parent.createEl("button", { cls: "inkwell-mark-action", attr: { "aria-label": label } });
+	/** A footer button; `label` is shown (none for icon-only), `title` is the full description. */
+	private actionButton(
+		parent: HTMLElement,
+		icon: string,
+		label: string,
+		onClick: () => void,
+		title = label,
+	): HTMLButtonElement {
+		const b = parent.createEl("button", { cls: "inkwell-mark-action", attr: { "aria-label": title, title } });
 		setIcon(b.createSpan({ cls: "inkwell-mark-action-icon" }), icon);
-		b.createSpan({ text: label });
+		if (label) b.createSpan({ text: label });
+		else b.addClass("is-icon");
 		b.addEventListener("click", (e) => {
 			e.preventDefault();
 			onClick();
