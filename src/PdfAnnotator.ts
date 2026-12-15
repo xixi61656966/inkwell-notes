@@ -2,7 +2,7 @@ import { App, Component, FileView, Notice, setIcon, TFile } from "obsidian";
 import { addStrokes, applyOp, eraseStrokes, Op, PagedHistory, replaceStroke } from "./history";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
-import { filterMarks, listMarks, MARK_COLORS } from "./marks";
+import { filterMarks, listMarks } from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
 import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
 import { exportedNotice, freePath, writeBinary } from "./exportFiles";
@@ -226,8 +226,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 
 	/** Called by the plugin after settings change. */
 	refreshPalette(): void {
-		this.toolbar.closePopover();
-		this.toolbar.refresh();
+		this.toolbar.settingsChanged();
+		this.editor?.refreshPalette();
 	}
 
 	// ----- Loading -----
@@ -928,7 +928,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 				if (openNote) this.openEditor(page, id, false);
 			}
 		};
-		for (const c of MARK_COLORS) {
+		for (const c of this.host.settings.markPalette) {
 			const b = pop.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": `${markStyleLabel(style.style)} ${c}` } });
 			b.createSpan({ cls: "inkwell-swatch-dot" }).style.setProperty("--inkwell-swatch", c);
 			b.toggleClass("is-active", c === style.color);
@@ -994,6 +994,11 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 				copyText: () => void this.copy(this.findMark(page, id)?.text ?? ""),
 				copyQuote: () => void this.copy(this.quoteWithLink(this.findMark(page, id)?.text ?? "", page)),
 				remove: () => this.deleteMark(page, id),
+				palette: () => this.host.settings.markPalette,
+				setPalette: (colors) => {
+					this.host.settings.markPalette = colors;
+					void this.host.saveSettings(); // refreshes this editor and the toolbar
+				},
 			},
 			compact,
 		);

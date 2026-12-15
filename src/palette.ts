@@ -57,9 +57,25 @@ export function isHexColor(value: unknown): value is string {
 	return typeof value === "string" && /^#[0-9a-fA-F]{6}$/.test(value);
 }
 
-/** Keeps valid, distinct #rrggbb colors (lower-cased), at most MAX_PALETTE; falls back to the default. */
-export function sanitizePalette(raw: unknown): string[] {
-	if (!Array.isArray(raw)) return [...DEFAULT_PALETTE];
+/** The palette with `color` added at the end (no duplicates, at most MAX_PALETTE colors). */
+export function addPaletteColor(palette: readonly string[], color: string): string[] {
+	const c = color.toLowerCase();
+	if (!isHexColor(c) || palette.includes(c) || palette.length >= MAX_PALETTE) return [...palette];
+	return [...palette, c];
+}
+
+/** The palette without `color`; the last color is never removed. */
+export function removePaletteColor(palette: readonly string[], color: string): string[] {
+	if (palette.length <= 1) return [...palette];
+	return palette.filter((c) => c !== color.toLowerCase());
+}
+
+/**
+ * Keeps valid, distinct #rrggbb colors (lower-cased), at most MAX_PALETTE;
+ * falls back to `fallback` (the pen palette by default).
+ */
+export function sanitizePalette(raw: unknown, fallback: readonly string[] = DEFAULT_PALETTE): string[] {
+	if (!Array.isArray(raw)) return [...fallback];
 	const seen = new Set<string>();
 	const out: string[] = [];
 	for (const c of raw) {
@@ -70,7 +86,7 @@ export function sanitizePalette(raw: unknown): string[] {
 		out.push(lower);
 		if (out.length >= MAX_PALETTE) break;
 	}
-	return out.length > 0 ? out : [...DEFAULT_PALETTE];
+	return out.length > 0 ? out : [...fallback];
 }
 
 /** A color to offer when the user adds one: the first default not yet in the palette. */

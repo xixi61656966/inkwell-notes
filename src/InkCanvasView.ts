@@ -351,8 +351,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 
 	/** Called by the plugin after settings change. */
 	refreshPalette(): void {
-		this.toolbar.closePopover();
-		this.toolbar.refresh();
+		this.toolbar.settingsChanged();
 	}
 
 	// ----- Export -----

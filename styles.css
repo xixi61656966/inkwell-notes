@@ -223,6 +223,109 @@
 	border-color: var(--interactive-accent);
 }
 
+/* ----- Editable palettes: "+", edit, × to remove ----- */
+
+.inkwell-swatch-grid button.inkwell-swatch {
+	position: relative;
+}
+
+/* "+" and the edit toggle: quiet outlined circles after the colors. */
+.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool {
+	color: var(--text-muted);
+	border: 1.5px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
+	transform: scale(0.86);
+}
+
+.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-edit {
+	border-style: solid;
+	border-color: transparent;
+	background: var(--background-modifier-hover);
+}
+
+.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool:hover {
+	color: var(--text-normal);
+	border-color: var(--text-muted);
+}
+
+.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-edit.is-active {
+	color: var(--text-on-accent);
+	background: var(--interactive-accent);
+	border-color: transparent;
+}
+
+.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool.is-disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.inkwell-swatch-grid button.inkwell-swatch-tool svg {
+	width: 15px;
+	height: 15px;
+	stroke-width: 2.4;
+}
+
+/* A color in use but not saved yet: dashed ring; tapping it keeps it. */
+.inkwell-swatch-grid button.inkwell-swatch.is-unsaved {
+	border: 1.5px dashed var(--inkwell-swatch, var(--text-muted));
+}
+
+/* Edit mode: colors wobble gently and wear a × badge. */
+.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-removable {
+	animation: inkwell-wobble 0.32s ease-in-out infinite alternate;
+}
+
+.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-removable:nth-child(2n) {
+	animation-delay: -0.16s;
+}
+
+.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-locked {
+	opacity: 0.4;
+	cursor: default;
+}
+
+@keyframes inkwell-wobble {
+	from {
+		transform: rotate(-4deg);
+	}
+	to {
+		transform: rotate(4deg);
+	}
+}
+
+.inkwell-swatch-remove {
+	position: absolute;
+	top: -3px;
+	right: -3px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 15px;
+	height: 15px;
+	border-radius: 50%;
+	background: var(--text-normal);
+	color: var(--background-primary);
+	box-shadow: 0 0 0 1.5px var(--background-primary), 0 1px 3px rgba(0, 0, 0, 0.3);
+	pointer-events: none;
+}
+
+.inkwell-swatch-remove svg {
+	width: 10px;
+	height: 10px;
+	stroke-width: 3.5;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-removable {
+		animation: none;
+	}
+}
+
+/* In the mark editor the colors flow in one wrapping row. */
+.inkwell-mark-colors.inkwell-swatch-grid {
+	display: flex;
+	flex-wrap: wrap;
+}
+
 .inkwell-popover-width {
 	display: flex;
 	gap: 4px;
@@ -683,8 +786,12 @@
 	transition: transform 120ms ease;
 }
 
-.inkwell-mark-editor button.inkwell-swatch:hover {
+.inkwell-mark-editor .inkwell-swatch-grid:not(.is-editing) button.inkwell-swatch:hover {
 	transform: translateY(-1px);
+}
+
+.inkwell-mark-editor button.inkwell-swatch.inkwell-swatch-tool {
+	transform: scale(0.86);
 }
 
 .inkwell-mark-editor button.inkwell-swatch .inkwell-swatch-dot {

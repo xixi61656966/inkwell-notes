@@ -22,6 +22,8 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 - **Zoom**: pinch with two fingers, or Ctrl + scroll on desktop, to zoom a canvas up to 400%. One finger pans. Tap the percentage to go back to 100%. Zoom is not saved.
 
 Text boxes, images and ink are moved, erased, undone, synced and exported the same way.
+
+- **Your own colors**: in any color picker (toolbar or PDF annotation editor), **+** makes a color and keeps it; the pencil button lets you remove colors (tap ×). Pens and text boxes share one palette; PDF highlights and the highlighter share another.
 - **Shape recognition**: pause the pen for half a second at the end of a stroke and it becomes a clean straight line (snapped horizontal, vertical or 45° when close), triangle, rectangle, circle or ellipse. Can be turned off in settings.
 - **Paper**: blank, lined, grid, dots or Cornell paper in three spacings and seven colors (including a dark board), per canvas, from the paper button under the canvas. Any choice can become the default for new canvases.
 - **Export a canvas** (share button under it): save it as a PNG image or a vector PDF in the note's attachment folder, or copy it as an image.

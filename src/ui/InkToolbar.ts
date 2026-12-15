@@ -1,10 +1,10 @@
 import { Component, setIcon } from "obsidian";
 import { t } from "../i18n";
-import { MARK_COLORS } from "../marks";
 import { MARK_STYLES, MarkStyle } from "../model";
 import { PEN_TYPES, PenType } from "../geometry";
 import { FONT_SIZES } from "../objects";
-import { AUTO_COLOR, isHexColor } from "../palette";
+import { addPaletteColor, AUTO_COLOR, removePaletteColor } from "../palette";
+import { SwatchGrid, SwatchGridOptions } from "./SwatchGrid";
 import type { InkwellSettings } from "../settings";
 import {
 	DEFAULT_HIGHLIGHTER_COLOR,
@@ -413,68 +413,55 @@ export class InkToolbar extends Component {
 	}
 
 	closePopover(): void {
+		this.colorGrid = null;
 		if (!this.popover) return;
 		this.popover.anchor.removeClass("is-open");
 		this.popover.el.remove();
 		this.popover = null;
 	}
 
-	private fillColorPopover(el: HTMLElement): void {
-		const tool = this.drawTool;
-		const current = this.currentColor();
-		const palette = this.host.settings.palette;
-		const colors =
-			this.tool === "text"
-				? [...MARK_COLORS, ...palette.filter((c) => !MARK_COLORS.includes(c))]
-				: tool === "highlighter" && this.tool !== "type"
-					? [DEFAULT_HIGHLIGHTER_COLOR, ...palette.filter((c) => c !== DEFAULT_HIGHLIGHTER_COLOR)]
-					: [AUTO_COLOR, ...palette];
-		const grid = el.createDiv({ cls: "inkwell-swatch-grid" });
-		let matched = false;
-		for (const c of colors) {
-			const b = grid.createEl("button", {
-				cls: "inkwell-swatch",
-				attr: { "aria-label": c === AUTO_COLOR ? t("themeColor") : c },
-			});
-			const dot = b.createSpan({ cls: "inkwell-swatch-dot" });
-			if (c !== AUTO_COLOR) dot.style.setProperty("--inkwell-swatch", c);
-			if (c === current) {
-				b.addClass("is-active");
-				matched = true;
-			}
-			b.addEventListener("click", () => {
+	/** Which saved palette the current tool picks from: highlight colors or pen colors. */
+	private paletteKey(): "palette" | "markPalette" {
+		if (this.tool === "text") return "markPalette";
+		return this.drawTool === "highlighter" && this.tool !== "type" ? "markPalette" : "palette";
+	}
+
+	private colorGrid: SwatchGrid | null = null;
+
+	private colorGridOptions(): SwatchGridOptions {
+		const s = this.host.settings;
+		const key = this.paletteKey();
+		return {
+			colors: s[key],
+			// The theme color (black or white with the theme) is always offered for pens and text.
+			fixed: key === "palette" ? [AUTO_COLOR] : [],
+			current: this.currentColor(),
+			pick: (c) => {
 				this.setToolColor(c);
 				this.closePopover();
-			});
-		}
+			},
+			add: (c) => {
+				s[key] = addPaletteColor(s[key], c);
+				this.setToolColor(c);
+				this.closePopover();
+			},
+			remove: (c) => {
+				s[key] = removePaletteColor(s[key], c);
+				this.colorGrid?.update(this.colorGridOptions());
+				void this.host.saveSettings();
+			},
+		};
+	}
 
-		// Any other color, through the system color picker.
-		const custom = grid.createEl("button", {
-			cls: "inkwell-swatch inkwell-swatch-custom",
-			attr: { "aria-label": t("customColor") },
-		});
-		const customDot = custom.createSpan({ cls: "inkwell-swatch-dot" });
-		if (matched) customDot.addClass("is-rainbow");
-		else {
-			custom.addClass("is-active");
-			customDot.style.setProperty("--inkwell-swatch", current);
-		}
-		const input = el.createEl("input", { cls: "inkwell-color-input", type: "color" });
-		input.tabIndex = -1;
-		input.value = isHexColor(current) ? current : "#000000";
-		input.addEventListener("input", () => this.setToolColor(input.value.toLowerCase()));
-		input.addEventListener("change", () => this.closePopover());
-		custom.addEventListener("click", () => {
-			if (typeof input.showPicker === "function") {
-				try {
-					input.showPicker();
-					return;
-				} catch {
-					// Fall back to click() below.
-				}
-			}
-			input.click();
-		});
+	private fillColorPopover(el: HTMLElement): void {
+		this.colorGrid = new SwatchGrid(el.createDiv(), this.colorGridOptions());
+	}
+
+	/** Settings changed (here or elsewhere): refresh, and keep an open color popover current. */
+	settingsChanged(): void {
+		this.refresh();
+		if (this.popover?.kind === "color" && this.colorGrid) this.colorGrid.update(this.colorGridOptions());
+		else this.closePopover();
 	}
 
 	private fillStylePopover(el: HTMLElement): void {

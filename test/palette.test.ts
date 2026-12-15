@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_MARK_COLOR, MARK_COLORS, markFillOpacity } from "../src/marks";
 import {
+	addPaletteColor,
+	removePaletteColor,
 	DEFAULT_PALETTE,
 	isHexColor,
 	MAX_PALETTE,
@@ -88,6 +90,17 @@ describe("palette", () => {
 			expect(1.05 / (l + 0.05)).toBeGreaterThan(1.7); // on white
 			expect((l + 0.05) / (lum("#1e1e1e") + 0.05)).toBeGreaterThan(2.5); // on Obsidian's dark background
 		}
+	});
+
+	it("adds and removes colors", () => {
+		expect(addPaletteColor(["#111111"], "#ABCDEF")).toEqual(["#111111", "#abcdef"]);
+		expect(addPaletteColor(["#111111"], "#111111")).toEqual(["#111111"]);
+		expect(addPaletteColor(["#111111"], "nope")).toEqual(["#111111"]);
+		const full = Array.from({ length: MAX_PALETTE }, (_, i) => `#0000${i.toString(16).padStart(2, "0")}`);
+		expect(addPaletteColor(full, "#ffffff")).toHaveLength(MAX_PALETTE);
+		expect(removePaletteColor(["#111111", "#222222"], "#222222")).toEqual(["#111111"]);
+		expect(removePaletteColor(["#111111"], "#111111")).toEqual(["#111111"]);
+		expect(sanitizePalette(undefined, MARK_COLORS)).toEqual(MARK_COLORS);
 	});
 
 	it("suggests an unused default color to add", () => {

@@ -1,9 +1,10 @@
 import { setIcon } from "obsidian";
 import { t } from "../i18n";
-import { DEFAULT_MARK_COLOR, excerpt, MARK_COLORS, MarkEntry, markStyleOf } from "../marks";
+import { excerpt, MarkEntry, markStyleOf } from "../marks";
 import { MARK_STYLES, MarkStyle, Stroke } from "../model";
-import { isHexColor } from "../palette";
+import { addPaletteColor, removePaletteColor } from "../palette";
 import { markStyleLabel } from "./InkToolbar";
+import { SwatchGrid, SwatchGridOptions } from "./SwatchGrid";
 
 export type MarkPatch = Partial<Pick<Stroke, "color" | "style" | "note" | "sideNote">>;
 
@@ -13,6 +14,9 @@ export interface MarkEditorActions {
 	copyText(): void;
 	copyQuote(): void;
 	remove(): void;
+	/** The saved highlight colors, and saving a changed list. */
+	palette(): string[];
+	setPalette(colors: string[]): void;
 }
 
 /**
@@ -146,29 +150,30 @@ export class MarkEditor {
 		}
 		chrome.createDiv({ cls: "inkwell-mark-section-label", text: t("color") });
 		const colors = chrome.createDiv({ cls: "inkwell-mark-row inkwell-mark-colors" });
-		const choices = MARK_COLORS.includes(this.mark.color) ? MARK_COLORS : [...MARK_COLORS, this.mark.color];
-		for (const c of choices) {
-			const b = colors.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": c } });
-			b.toggleClass("is-active", c === this.mark.color);
-			b.createSpan({ cls: "inkwell-swatch-dot" }).style.setProperty("--inkwell-swatch", c);
-			b.addEventListener("click", () => this.apply({ color: c }));
-		}
-		const custom = colors.createEl("button", { cls: "inkwell-swatch", attr: { "aria-label": t("customColor") } });
-		custom.createSpan({ cls: "inkwell-swatch-dot is-rainbow" });
-		const input = colors.createEl("input", { cls: "inkwell-color-input", type: "color" });
-		input.value = isHexColor(this.mark.color) ? this.mark.color : DEFAULT_MARK_COLOR;
-		input.addEventListener("change", () => this.apply({ color: input.value.toLowerCase() }));
-		custom.addEventListener("click", () => {
-			if (typeof input.showPicker === "function") {
-				try {
-					input.showPicker();
-					return;
-				} catch {
-					// Fall back to click() below.
-				}
-			}
-			input.click();
-		});
+		// Kept across re-renders so edit mode survives a color change.
+		if (this.colors) colors.replaceWith(this.colors.el);
+		this.colors ??= new SwatchGrid(colors, this.colorOptions());
+		this.colors.update(this.colorOptions());
+	}
+
+	private colors: SwatchGrid | null = null;
+
+	private colorOptions(): SwatchGridOptions {
+		return {
+			colors: this.actions.palette(),
+			current: this.mark.color,
+			pick: (c) => this.apply({ color: c }),
+			add: (c) => {
+				this.actions.setPalette(addPaletteColor(this.actions.palette(), c));
+				this.apply({ color: c });
+			},
+			remove: (c) => this.actions.setPalette(removePaletteColor(this.actions.palette(), c)),
+		};
+	}
+
+	/** The highlight colors changed (here, in the toolbar or in settings). */
+	refreshPalette(): void {
+		this.colors?.update(this.colorOptions());
 	}
 
 	private apply(patch: MarkPatch): void {

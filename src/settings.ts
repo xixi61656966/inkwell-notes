@@ -2,6 +2,7 @@ import { App, Plugin, PluginSettingTab, Setting } from "obsidian";
 import { LANGUAGE_NAMES, LanguageSetting, t } from "./i18n";
 import type { InputMode } from "./input";
 import {
+	addPaletteColor,
 	AUTO_COLOR,
 	DEFAULT_PALETTE,
 	isHexColor,
@@ -12,7 +13,7 @@ import {
 	sanitizePalette,
 } from "./palette";
 import { DEFAULT_HIGHLIGHTER_COLOR } from "./tools";
-import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE } from "./marks";
+import { DEFAULT_MARK_COLOR, DEFAULT_MARK_STYLE, MARK_COLORS } from "./marks";
 import { MARK_STYLES, MarkStyle } from "./model";
 import { DEFAULT_PAPER, isPaper, Paper } from "./paper";
 import { isPenType, PenType } from "./geometry";
@@ -36,6 +37,8 @@ export interface InkwellSettings {
 	showHeaderButton: boolean;
 	/** Pen colors in the canvas toolbar (#rrggbb), after the theme color. */
 	palette: string[];
+	/** Highlight colors: PDF text marks and the highlighter (#rrggbb). */
+	markPalette: string[];
 	/** Last color used with each tool ("auto" or #rrggbb). */
 	penColor: string;
 	highlighterColor: string;
@@ -73,6 +76,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	eraserRadius: 12,
 	showHeaderButton: true,
 	palette: [...DEFAULT_PALETTE],
+	markPalette: [...MARK_COLORS],
 	penColor: AUTO_COLOR,
 	highlighterColor: DEFAULT_HIGHLIGHTER_COLOR,
 	highlighterWidth: 16,
@@ -109,6 +113,8 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (typeof s.showHeaderButton !== "boolean") s.showHeaderButton = DEFAULT_SETTINGS.showHeaderButton;
 	// Old default colors move to the new palette; colors the user picked are kept.
 	s.palette = migratePalette(sanitizePalette(s.palette));
+	const hadMarkPalette = typeof raw === "object" && raw !== null && "markPalette" in raw;
+	s.markPalette = sanitizePalette(s.markPalette, MARK_COLORS);
 	if (!isToolColor(s.penColor)) s.penColor = DEFAULT_SETTINGS.penColor;
 	else s.penColor = migrateColor(s.penColor);
 	if (!isToolColor(s.highlighterColor)) s.highlighterColor = DEFAULT_SETTINGS.highlighterColor;
@@ -120,6 +126,11 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	}
 	if (!isHexColor(s.markColor)) s.markColor = DEFAULT_SETTINGS.markColor;
 	else s.markColor = s.markColor.toLowerCase();
+	// First run with editable highlight colors: keep a custom color picked before.
+	if (!hadMarkPalette) {
+		s.markPalette = addPaletteColor(s.markPalette, s.markColor);
+		if (isHexColor(s.highlighterColor)) s.markPalette = addPaletteColor(s.markPalette, s.highlighterColor);
+	}
 	if (!(MARK_STYLES as readonly string[]).includes(s.markStyle)) s.markStyle = DEFAULT_SETTINGS.markStyle;
 	if (typeof s.showPdfTools !== "boolean") s.showPdfTools = DEFAULT_SETTINGS.showPdfTools;
 	if (typeof s.shapeSnap !== "boolean") s.shapeSnap = DEFAULT_SETTINGS.shapeSnap;
