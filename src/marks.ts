@@ -89,6 +89,51 @@ export function filterMarks(
 	});
 }
 
+export function hasNote(s: Stroke): boolean {
+	return Boolean(s.note || s.sideNote);
+}
+
+/** Top and bottom (logical units) of a mark's lines; null for strokes that are not marks. */
+export function markSpan(s: Stroke): { top: number; bottom: number } | null {
+	const r = s.rects;
+	if (!r || r.length < 4) return null;
+	let top = Infinity;
+	let bottom = -Infinity;
+	for (let i = 0; i + 3 < r.length; i += 4) {
+		top = Math.min(top, r[i + 1]);
+		bottom = Math.max(bottom, r[i + 1] + r[i + 3]);
+	}
+	return { top, bottom };
+}
+
+/** Narrowest side card (CSS px) worth showing, and the widest. */
+export const SIDE_CARD_MIN_WIDTH = 110;
+export const SIDE_CARD_MAX_WIDTH = 280;
+
+/**
+ * Rough height (CSS px) of a mark's side card at `width`: wide (CJK)
+ * characters count about 13 px, others about 7 px; lines are 18 px.
+ * Used to tell whether a card would be too long to show beside the page.
+ */
+export function estimateCardHeight(s: Stroke, width: number): number {
+	const inner = Math.max(40, width - 22);
+	const lines = (text: string) => {
+		let n = 0;
+		for (const para of text.split("\n")) {
+			let w = 0;
+			for (const ch of para) w += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 13 : 7;
+			n += Math.max(1, Math.ceil(w / inner));
+		}
+		return n;
+	};
+	let h = 16 + 18; // padding, page and style line
+	const quote = s.text ? excerpt(s.text, 160) : "";
+	for (const text of [quote, s.note ?? "", s.sideNote ?? ""]) {
+		if (text) h += 22 + lines(text) * 18; // label + gap, then the text
+	}
+	return h;
+}
+
 /** First line of a text, cut to `max` characters with an ellipsis. */
 export function excerpt(text: string, max: number): string {
 	const one = text.replace(/\s+/g, " ").trim();

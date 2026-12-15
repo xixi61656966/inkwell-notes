@@ -1123,6 +1123,57 @@
 	padding: 24px 8px;
 }
 
+/* ----- Note tabs: little bookmarks stuck to the page side ----- */
+
+/* Shown for marks with notes whose card cannot appear beside the page. */
+.inkwell-note-tabs {
+	position: absolute;
+	inset: 0;
+	z-index: 3;
+	pointer-events: none;
+}
+
+.inkwell-note-tab {
+	position: absolute;
+	width: 7px;
+	box-sizing: border-box;
+	border-radius: 0 4px 4px 0;
+	background: var(--inkwell-swatch, #ffb300);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.35),
+		1px 1px 3px rgba(0, 0, 0, 0.22);
+	pointer-events: auto;
+	cursor: pointer;
+	transform-origin: left center;
+	transition:
+		transform 120ms ease,
+		box-shadow 120ms ease;
+}
+
+.inkwell-note-tabs.is-left .inkwell-note-tab {
+	border-radius: 4px 0 0 4px;
+	transform-origin: right center;
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.35),
+		-1px 1px 3px rgba(0, 0, 0, 0.22);
+}
+
+/* No margin at all: the tab sits just inside the page edge instead. */
+.inkwell-note-tabs.is-inside .inkwell-note-tab {
+	border-radius: 4px;
+}
+
+.inkwell-note-tab:hover {
+	transform: scaleX(1.6);
+	box-shadow:
+		inset 0 1px 0 rgba(255, 255, 255, 0.35),
+		2px 2px 6px rgba(0, 0, 0, 0.28);
+}
+
+.inkwell-hidden .inkwell-note-tabs {
+	display: none;
+}
+
 /* ----- Paper picker (canvas footer) ----- */
 
 .inkwell-footer-tools {

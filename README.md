@@ -23,7 +23,7 @@ Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://o
 
 Text boxes, images and ink are moved, erased, undone, synced and exported the same way.
 
-- **Hover to read annotations**: hover a PDF highlight and its card (quote, note, side note) appears beside the page; click it to edit. When the reader is too narrow for cards, marks with notes show a small pin in their color at the page's right edge; hover or click the pin.
+- **Hover to read annotations**: hover a PDF highlight and its card (quote, note, side note) appears beside the page; click it to edit. The card fits whatever room the margin has. When there is no room, or the note is too long, marks with notes get a small tab in their color stuck to the side of the page; click it to read and edit.
 - **Your own colors**: in any color picker (toolbar or PDF annotation editor), **+** makes a color and keeps it; the pencil button lets you remove colors (tap ×). Pens and text boxes share one palette; PDF highlights and the highlighter share another.
 - **Shape recognition**: pause the pen for half a second at the end of a stroke and it becomes a clean straight line (snapped horizontal, vertical or 45° when close), triangle, rectangle, circle or ellipse. Can be turned off in settings.
 - **Paper**: blank, lined, grid, dots or Cornell paper in three spacings and seven colors (including a dark board), per canvas, from the paper button under the canvas. Any choice can become the default for new canvases.

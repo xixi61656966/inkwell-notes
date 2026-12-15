@@ -2,7 +2,16 @@ import { App, Component, FileView, Notice, setIcon, TFile } from "obsidian";
 import { addStrokes, applyOp, eraseStrokes, Op, PagedHistory, replaceStroke } from "./history";
 import { t } from "./i18n";
 import { InputRouter } from "./input";
-import { filterMarks, listMarks } from "./marks";
+import {
+	estimateCardHeight,
+	excerpt,
+	filterMarks,
+	hasNote,
+	listMarks,
+	markSpan,
+	SIDE_CARD_MAX_WIDTH,
+	SIDE_CARD_MIN_WIDTH,
+} from "./marks";
 import { InkFormatError, MarkStyle, newStrokeId, PageInk, sameInk, Stroke, versionOf } from "./model";
 import { currentPageIndex, MARGIN_Y, writableArea } from "./pdfLayout";
 import { exportedNotice, freePath, writeBinary } from "./exportFiles";
@@ -49,7 +58,8 @@ const VIEWER_SCROLLER_SELECTOR = ".pdf-viewer-container";
 
 const SAVE_DELAY_MS = 800;
 /** A side card is only shown where the margin beside the page has at least this much room. */
-const SIDE_CARD_MIN_ROOM = 170;
+/** Width (CSS px) of the note tabs stuck to the page side. */
+const TAB_WIDTH = 7;
 
 interface PageEntry {
 	/** "3" for PDF page 3, "b:<id>" for a blank page. */
@@ -68,6 +78,8 @@ interface PageEntry {
 	/** Whether the current layer covers the margins. */
 	marginMode: boolean;
 	layer: InkLayer | null;
+	/** Tabs at the page's side for marks whose notes cannot be shown in a side card. */
+	tabs: HTMLElement | null;
 	visible: boolean;
 	text: TextBox[] | null;
 	textLoading: Promise<void> | null;
@@ -170,7 +182,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			for (const item of items) {
 				for (const e of this.entries.values()) if (e.paper === item.target) this.positionHost(e);
 				// The reader itself got wider or narrower: room for side cards changed.
-				if (item.target === this.observedScroller) for (const e of this.entries.values()) this.updateNotePins(e);
+				if (item.target === this.observedScroller) for (const e of this.entries.values()) this.updateNoteTabs(e);
 			}
 			this.repositionFloating();
 		});
@@ -220,6 +232,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			this.hideSelectionPopover();
 			this.hideSideCard();
 		}
+		for (const e of this.entries.values()) this.updateNoteTabs(e);
 	}
 
 	isHidden(): boolean {
@@ -335,6 +348,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 					sheet: null,
 					marginMode: false,
 					layer: null,
+					tabs: null,
 					visible: false,
 					text: null,
 					textLoading: null,
@@ -440,6 +454,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 					sheet: null,
 					marginMode: false,
 					layer: null,
+					tabs: null,
 					visible: false,
 					text: null,
 					textLoading: null,
@@ -567,8 +582,6 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			const layer = new InkLayer(e.host, this, area.w, area.h, size.width / 1000, "inkwell-pdf-ink");
 			layer.setFluid(true);
 			layer.setOrigin(area.ox, area.oy);
-			// Marks with notes show a pin in their color at the page's right edge.
-			layer.setNotePins(size.width);
 			this.addChild(layer);
 			this.layerEntry.set(layer, e);
 			e.layer = layer;
@@ -603,7 +616,13 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		} else {
 			e.layer.layout(host.clientWidth || paper.clientWidth);
 		}
-		this.updateNotePins(e);
+		this.updateNoteTabs(e);
+	}
+
+	/** A page was repainted (its marks may have changed): refresh its note tabs. */
+	layerRedrawn(layer: InkLayer): void {
+		const e = this.layerEntry.get(layer);
+		if (e) this.updateNoteTabs(e);
 	}
 
 	/** Removes a page's layer (kept while a pen is on it, unless `force`). */
@@ -616,6 +635,8 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		if (e.layer) return;
 		e.host?.remove();
 		e.host = null;
+		e.tabs?.remove();
+		e.tabs = null;
 		e.sheet?.remove();
 		e.sheet = null;
 		if (e.paper) this.resize?.unobserve(e.paper);
@@ -1121,8 +1142,10 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			return;
 		}
 		const { paper, roomLeft, roomRight } = this.sideRoom(e, sc);
-		const side = roomRight >= SIDE_CARD_MIN_ROOM ? "right" : roomLeft >= SIDE_CARD_MIN_ROOM ? "left" : null;
-		if (!side) {
+		const side = roomRight >= SIDE_CARD_MIN_WIDTH ? "right" : roomLeft >= SIDE_CARD_MIN_WIDTH ? "left" : null;
+		// The card takes whatever room the margin has; a note too long for it shows as a tab instead.
+		const width = Math.min(SIDE_CARD_MAX_WIDTH, side === "right" ? roomRight : roomLeft);
+		if (!side || (!this.editor && this.cardTooTall(mark, width, sc))) {
 			this.hideSideCard();
 			return;
 		}
@@ -1136,7 +1159,6 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		}
 		const card = this.sideCard;
 		fillSideCard(card, page, mark, this.editor !== null);
-		const width = Math.min(240, side === "right" ? roomRight : roomLeft);
 		card.style.width = `${width}px`;
 		const left = side === "right" ? paper.right + 12 - ui.left : paper.left - 12 - width - ui.left;
 		const top = Math.max(8, Math.min(box.top - ui.top - 4, ui.height - card.offsetHeight - 70));
@@ -1166,15 +1188,71 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		return { paper, roomRight: view.right - paper.right - 24, roomLeft: paper.left - view.left - 24 };
 	}
 
+	/** Whether a mark's card at `width` would be too long to show beside the page. */
+	private cardTooTall(mark: Stroke, width: number, sc: HTMLElement): boolean {
+		return estimateCardHeight(mark, width) > Math.min(420, sc.clientHeight * 0.6);
+	}
+
 	/**
-	 * Marks with notes get a colored pin at the page edge when the reader is
-	 * too narrow for side cards; with room, hovering shows the card instead.
+	 * Marks with notes whose card cannot be shown beside the page (no room, or
+	 * the note is too long) get a small tab in their color, stuck to the page's
+	 * side next to the mark. Hover or click it like the mark itself.
 	 */
-	private updateNotePins(e: PageEntry): void {
+	private updateNoteTabs(e: PageEntry): void {
 		const sc = this.scroller();
-		if (!e.layer || !sc) return;
+		const paper = e.paper;
+		const size = this.sizes.get(e.n);
+		const marks = e.layer && paper && size && !this.hidden ? pageInk(this.doc, e.key).strokes.filter(hasNote) : [];
+		if (!marks.length || !sc || !paper || !size) {
+			e.tabs?.remove();
+			e.tabs = null;
+			return;
+		}
 		const { roomLeft, roomRight } = this.sideRoom(e, sc);
-		e.layer.showNotePins(Math.max(roomLeft, roomRight) < SIDE_CARD_MIN_ROOM);
+		const side = roomRight >= SIDE_CARD_MIN_WIDTH ? "right" : roomLeft >= SIDE_CARD_MIN_WIDTH ? "left" : null;
+		const width = Math.min(SIDE_CARD_MAX_WIDTH, side === "right" ? roomRight : roomLeft);
+		const tabbed = marks.filter((m) => !side || this.cardTooTall(m, width, sc));
+		if (!tabbed.length) {
+			e.tabs?.remove();
+			e.tabs = null;
+			return;
+		}
+		if (!e.tabs) e.tabs = e.pageEl.ownerDocument.createElement("div");
+		e.tabs.className = "inkwell-note-tabs";
+		// The reader may rebuild a page's children; put the tabs back if so.
+		if (e.tabs.parentElement !== e.pageEl) e.pageEl.appendChild(e.tabs);
+		const tabs = e.tabs;
+		tabs.empty();
+		// Stick out on the side with more room; inside the page edge when there is none at all.
+		const onRight = roomRight >= roomLeft;
+		const outside = Math.max(roomLeft, roomRight) + 24 >= TAB_WIDTH + 2;
+		tabs.toggleClass("is-left", !onRight);
+		tabs.toggleClass("is-inside", !outside);
+		const k = paper.clientWidth / size.width;
+		const x = onRight
+			? paper.offsetLeft + paper.clientWidth - (outside ? 0 : TAB_WIDTH)
+			: paper.offsetLeft - (outside ? TAB_WIDTH : 0);
+		for (const m of tabbed) {
+			const span = markSpan(m);
+			if (!span) continue;
+			const h = Math.max(14, (span.bottom - span.top) * k);
+			const tab = tabs.createDiv({ cls: "inkwell-note-tab", attr: { "aria-label": excerpt(m.note || m.sideNote || "", 80) } });
+			tab.style.setProperty("--inkwell-swatch", m.color === "auto" ? "var(--text-normal)" : m.color);
+			tab.style.left = `${x}px`;
+			tab.style.top = `${paper.offsetTop + ((span.top + span.bottom) / 2) * k - h / 2}px`;
+			tab.style.height = `${h}px`;
+			tab.addEventListener("click", (ev) => {
+				ev.preventDefault();
+				ev.stopPropagation();
+				this.openEditor(e.n, m.id, false);
+			});
+			tab.addEventListener("pointerenter", () => {
+				if (!this.editor) e.layer?.setEmphasis(m.id);
+			});
+			tab.addEventListener("pointerleave", () => {
+				if (!this.editor) e.layer?.setEmphasis(null);
+			});
+		}
 	}
 
 	private hideSideCard(): void {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { excerpt, filterMarks, listMarks, markStyleOf } from "../src/marks";
+import { estimateCardHeight, excerpt, filterMarks, hasNote, listMarks, markSpan, markStyleOf } from "../src/marks";
 import { MarkStyle, Stroke } from "../src/model";
 import { createPdfDoc, withPageInk } from "../src/pdfModel";
 
@@ -62,5 +62,22 @@ describe("helpers", () => {
 	it("shortens text to one line", () => {
 		expect(excerpt("a\n b   c", 10)).toBe("a b c");
 		expect(excerpt("abcdefghij", 5)).toBe("abcd…");
+	});
+});
+
+describe("side cards", () => {
+	it("knows which marks have notes and where their lines are", () => {
+		expect(hasNote(mark("a", 0))).toBe(false);
+		expect(hasNote(mark("a", 0, { sideNote: "x" }))).toBe(true);
+		expect(markSpan(mark("a", 0, { rects: [0, 30, 10, 10, 0, 44, 10, 12] }))).toEqual({ top: 30, bottom: 56 });
+		expect(markSpan(ink)).toBeNull();
+	});
+
+	it("estimates taller cards for longer notes and narrower widths", () => {
+		const short = mark("a", 0, { text: "引用", note: "短" });
+		const long = mark("b", 0, { text: "引用", note: "很长的笔记".repeat(60) });
+		expect(estimateCardHeight(long, 240)).toBeGreaterThan(estimateCardHeight(short, 240) + 200);
+		expect(estimateCardHeight(long, 120)).toBeGreaterThan(estimateCardHeight(long, 240));
+		expect(estimateCardHeight(mark("c", 0), 200)).toBeLessThan(60);
 	});
 });

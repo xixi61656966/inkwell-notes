@@ -91,6 +91,8 @@ export interface InkLayerHost {
 	tapGestures(): boolean;
 	/** Pans the view by a finger drag (CSS px). Without it the scroller is scrolled. */
 	panBy?(dx: number, dy: number): void;
+	/** The layer was repainted (after any change to its ink). */
+	layerRedrawn?(layer: InkLayer): void;
 	undo(): void;
 	redo(): void;
 }
@@ -203,8 +205,6 @@ export class InkLayer extends Component {
 	private editor: TextEditor | null = null;
 	/** Whether this layer is multiplied with what is under it (PDF pages): fills can be strong. */
 	private multiply = false;
-	/** PDF pages: the page's right edge (logical units), where marks with notes show a colored pin. */
-	private pinEdge: number | null = null;
 	/** The layer (in any view) whose text editor is open; only one at a time. */
 	private static editing: InkLayer | null = null;
 
@@ -410,41 +410,15 @@ export class InkLayer extends Component {
 		};
 	}
 
-	/** The topmost text highlight at (x, y) in logical units (or whose note pin is there), if any. */
+	/** The topmost text highlight at (x, y) in logical units, if any. */
 	highlightAt(x: number, y: number): Stroke | null {
 		const strokes = this.ink.strokes;
 		for (let i = strokes.length - 1; i >= 0; i--) {
 			const s = strokes[i];
 			if (s.rects && rectsHit(s.rects, x, y, 1)) return s;
 		}
-		const edge = this.pinsShown ? this.pinEdge : null;
-		if (edge !== null && x >= edge - PIN_HIT && x <= edge + 2) {
-			for (let i = strokes.length - 1; i >= 0; i--) {
-				const pin = notePin(strokes[i], edge);
-				if (pin && y >= pin.y - 3 && y <= pin.y + pin.h + 3) return strokes[i];
-			}
-		}
 		return null;
 	}
-
-	/**
-	 * Shows a colored pin at the page's right edge (`edge`, logical units) beside
-	 * every mark that has a note, so notes are noticed even without a side card.
-	 */
-	setNotePins(edge: number | null): void {
-		if (this.pinEdge === edge) return;
-		this.pinEdge = edge;
-		this.redraw();
-	}
-
-	/** Hides or shows the note pins (they are only needed when there is no room for side cards). */
-	showNotePins(shown: boolean): void {
-		if (this.pinsShown === shown) return;
-		this.pinsShown = shown;
-		this.redraw();
-	}
-
-	private pinsShown = true;
 
 	/** Sizes the canvas to `cssWidth` CSS pixels (height follows the logical aspect ratio) and repaints. */
 	layout(cssWidth: number): void {
@@ -490,6 +464,7 @@ export class InkLayer extends Component {
 	redraw(): void {
 		this.renderBase();
 		this.present();
+		this.host.layerRedrawn?.(this);
 	}
 
 	private renderBase(): void {
@@ -510,7 +485,6 @@ export class InkLayer extends Component {
 			live.add(cacheKey(s));
 			if (!this.selected.has(s.id) && s.id !== editing) this.fillStroke(ctx, s, true);
 		}
-		if (this.pinEdge !== null && this.pinsShown) this.drawNotePins(ctx, this.pinEdge);
 		for (const key of [...this.pathCache.keys()]) if (!live.has(key)) this.pathCache.delete(key);
 	}
 
@@ -711,21 +685,6 @@ export class InkLayer extends Component {
 		}
 		ctx.fill(path);
 		ctx.globalAlpha = 1;
-	}
-
-	/** Colored pins at the page edge for marks with notes (see setNotePins). */
-	private drawNotePins(ctx: CanvasRenderingContext2D, edge: number): void {
-		ctx.save();
-		for (const s of this.ink.strokes) {
-			const pin = notePin(s, edge);
-			if (!pin) continue;
-			ctx.fillStyle = s.color === AUTO_COLOR ? this.autoColor : s.color;
-			ctx.beginPath();
-			if (typeof ctx.roundRect === "function") ctx.roundRect(pin.x, pin.y, pin.w, pin.h, pin.w / 2);
-			else ctx.rect(pin.x, pin.y, pin.w, pin.h);
-			ctx.fill();
-		}
-		ctx.restore();
 	}
 
 	private readonly grains = new Map<string, CanvasPattern>();
@@ -1563,26 +1522,6 @@ function drawMark(
 		ctx.fill();
 	}
 	ctx.restore();
-}
-
-/** Width of the note pin and how far from the page edge it sits (logical units = PDF points). */
-const PIN_W = 4;
-const PIN_INSET = 4;
-/** How far in from the page edge a pointer still hits a pin. */
-const PIN_HIT = 16;
-
-/** Where a mark's note pin goes at the page edge, or null when the mark has no note. */
-function notePin(s: Stroke, edge: number): { x: number; y: number; w: number; h: number } | null {
-	const r = s.rects;
-	if (!r || r.length < 4 || !(s.note || s.sideNote)) return null;
-	let top = Infinity;
-	let bottom = -Infinity;
-	for (let i = 0; i + 3 < r.length; i += 4) {
-		top = Math.min(top, r[i + 1]);
-		bottom = Math.max(bottom, r[i + 1] + r[i + 3]);
-	}
-	const h = Math.max(10, bottom - top);
-	return { x: edge - PIN_INSET - PIN_W, y: (top + bottom) / 2 - h / 2, w: PIN_W, h };
 }
 
 /** Rectangles (flat x, y, w, h) as one path, with slightly rounded corners. */
