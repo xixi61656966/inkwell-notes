@@ -1,6 +1,6 @@
 # Inkwell：Obsidian 手写笔记插件
 
-[English](README.md)
+[English](README.md) · [功能介绍（PDF）](docs/Inkwell%20功能介绍.pdf)
 
 Inkwell 让你在 [Obsidian](https://obsidian.md) 的 Markdown 笔记里插入手写画布，笔迹带压感。每个画布在库里保存为一个 JSON 文件，可以用同步软件在电脑和安卓平板之间同步。
 

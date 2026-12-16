@@ -1,6 +1,6 @@
 # Inkwell for Obsidian
 
-[中文说明](README.zh-CN.md)
+[中文说明](README.zh-CN.md) · [Feature overview (PDF, Chinese)](docs/Inkwell%20功能介绍.pdf)
 
 Inkwell adds handwriting canvases to your Markdown notes in [Obsidian](https://obsidian.md). Ink is pressure-sensitive. Each canvas is stored as a JSON file in your vault, so a file-sync tool can carry it between a desktop and an Android tablet.
 
