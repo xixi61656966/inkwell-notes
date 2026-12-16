@@ -2,7 +2,7 @@
 
 All notable changes to Inkwell are listed here. Versions follow the plugin's `manifest.json`.
 
-## 0.1.0 — unreleased
+## 0.1.0 — 2026-12-15
 
 First public preview.
 
