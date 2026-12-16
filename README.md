@@ -36,7 +36,7 @@ Text boxes, images and ink are moved, erased, undone, synced and exported the sa
 
 - **PDF annotation, right in Obsidian's PDF reader**: write and mark text on any PDF in your vault. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
 
-Planned: pinch zoom on canvases, text boxes, images and stickers, PDF notes as real PDF annotations.
+Planned: stickers, importing placed objects (text boxes, shapes, images) from Unified Handwriting, PDF notes as real PDF annotations.
 
 ## PDF annotation
 
@@ -47,7 +47,7 @@ Just open a PDF as usual. Inkwell adds a floating toolbar at the bottom of Obsid
 - **Text tool**: drag across text with the stylus (or mouse) to mark it — handy on tablets, where native text selection is awkward with a pen.
 - Marks come in seven styles (highlight, underline, dashed, dotted, strikethrough, box, comment); pick the style with the button next to the color.
 - Click or tap a mark to edit it: style, color, the quoted text, a **Note** and a **Side note**, copy the text or a quote with a page link, delete. A whole editing session is one undo step.
-- Marks with notes show a **side card** in the margin when you hover them or edit them — only where the margin has room, never on top of the page.
+- Every mark shows a **side card** in the margin when you hover it or edit it, sized to the room the margin has and never on top of the page. Where there is no room (or a note is too long), marks show a small tab in their color on the side of the page instead.
 - The **list** button shows every annotation in the PDF with search; click one to jump to it.
 - **Writable margins** (frame button, remembered per PDF): every page gets room to write around it — half a page on each side, a quarter page above and below. Turning margins off hides that ink; it is not deleted.
 - **Blank pages** (page-plus button): insert a blank handwriting page after the current page. Remove it with the × in its corner (two taps). The PDF file itself is never changed.
