@@ -963,73 +963,204 @@
 
 /* ----- Side card beside the page ----- */
 
+/* A smaller sibling of the mark editor: same hairline edge and layered shadow,
+   the same color dot, tinted quote and quiet labels. Heights here are mirrored
+   by estimateCardHeight() in marks.ts; keep the two in step. */
 .inkwell-side-card {
+	--inkwell-tray: color-mix(in srgb, var(--background-secondary) 70%, var(--background-modifier-border));
 	position: absolute;
 	z-index: 4;
 	box-sizing: border-box;
-	padding: 8px 10px;
-	border-radius: 10px;
+	padding: 10px 12px;
+	border-radius: 12px;
 	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	border-left: 4px solid var(--inkwell-swatch, #ffb300);
-	box-shadow: var(--shadow-s, 0 2px 8px rgba(0, 0, 0, 0.15));
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
+	box-shadow:
+		0 0 0 0.5px rgba(0, 0, 0, 0.04),
+		0 1px 2px rgba(0, 0, 0, 0.06),
+		0 6px 16px rgba(0, 0, 0, 0.08),
+		0 16px 36px rgba(0, 0, 0, 0.1);
 	font-size: var(--font-ui-smaller);
-	line-height: 1.45;
+	line-height: 18px;
 	cursor: pointer;
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
+	transition: box-shadow 120ms ease;
 }
 
-.inkwell-side-card.is-over {
-	opacity: 0.96;
+.inkwell-side-card:hover {
+	box-shadow:
+		0 0 0 0.5px rgba(0, 0, 0, 0.05),
+		0 2px 4px rgba(0, 0, 0, 0.08),
+		0 10px 24px rgba(0, 0, 0, 0.12),
+		0 22px 48px rgba(0, 0, 0, 0.14);
 }
 
-.inkwell-side-meta {
+.theme-dark .inkwell-side-card {
+	--inkwell-tray: color-mix(in srgb, var(--background-primary) 60%, black);
+	background: color-mix(in srgb, var(--background-primary) 92%, white);
+	box-shadow:
+		0 0 0 1px rgba(255, 255, 255, 0.04) inset,
+		0 1px 2px rgba(0, 0, 0, 0.4),
+		0 10px 28px rgba(0, 0, 0, 0.42),
+		0 24px 56px rgba(0, 0, 0, 0.32);
+}
+
+.inkwell-side-head {
 	display: flex;
-	justify-content: space-between;
-	gap: 6px;
-	color: var(--text-muted);
+	align-items: center;
+	gap: 7px;
+	height: 18px;
+	min-width: 0;
+}
+
+.inkwell-side-dot {
+	flex-shrink: 0;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--inkwell-swatch, #ffb300);
+	box-shadow:
+		0 0 0 3px color-mix(in srgb, var(--inkwell-swatch, #ffb300) 22%, transparent),
+		inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .inkwell-side-kind {
-	color: var(--inkwell-swatch, #ffb300);
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.inkwell-side-page {
+	flex-shrink: 0;
+	padding: 0 7px;
+	border-radius: 999px;
+	background: var(--inkwell-tray);
+	color: var(--text-faint);
+	font-size: 11px;
+	line-height: 17px;
+	font-variant-numeric: tabular-nums;
+}
+
+/* The quoted text: tinted with the mark's color, its color along the edge. */
+.inkwell-side-quote {
+	display: flex;
+	gap: 6px;
+	padding: 7px 10px 7px 9px;
+	border-radius: 8px;
+	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 10%, var(--background-primary));
+	box-shadow: inset 3px 0 0 var(--inkwell-swatch, #ffb300);
+	color: var(--text-normal);
+}
+
+.inkwell-side-quote-icon {
+	display: inline-flex;
+	flex-shrink: 0;
+	padding-left: 3px;
+	color: var(--inkwell-swatch, #ffb300);
+	opacity: 0.8;
+}
+
+.inkwell-side-quote-icon svg {
+	width: 12px;
+	height: 12px;
+	margin-top: 3px;
+}
+
+.inkwell-side-quote-text,
+.inkwell-side-value {
+	min-width: 0;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	overflow: hidden;
+}
+
+.inkwell-side-quote-text {
+	-webkit-line-clamp: 4;
 }
 
 .inkwell-side-section {
 	display: flex;
 	flex-direction: column;
+	gap: 1px;
 }
 
 .inkwell-side-label {
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.04em;
+	line-height: 15px;
 	color: var(--text-faint);
-	font-size: 0.9em;
 }
 
 .inkwell-side-value {
-	color: var(--text-normal);
-	white-space: pre-wrap;
-	overflow-wrap: anywhere;
-	display: -webkit-box;
 	-webkit-line-clamp: 6;
-	-webkit-box-orient: vertical;
-	overflow: hidden;
+	color: var(--text-normal);
 }
 
-.inkwell-side-value.is-empty {
+.inkwell-side-section.is-side .inkwell-side-value {
+	color: var(--text-muted);
+}
+
+/* No notes yet: a dashed invitation that lights up when the card is hovered. */
+.inkwell-side-hint {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	height: 26px;
+	box-sizing: border-box;
+	padding: 0 8px;
+	border-radius: 8px;
+	border: 1px dashed color-mix(in srgb, var(--background-modifier-border) 90%, var(--text-faint));
 	color: var(--text-faint);
-	font-style: italic;
+	transition:
+		color 120ms ease,
+		border-color 120ms ease,
+		background-color 120ms ease;
 }
 
+.inkwell-side-card:hover .inkwell-side-hint {
+	color: var(--interactive-accent);
+	border-color: color-mix(in srgb, var(--interactive-accent) 55%, transparent);
+	background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+}
+
+.inkwell-side-hint-icon {
+	display: inline-flex;
+}
+
+.inkwell-side-hint-icon svg {
+	width: 13px;
+	height: 13px;
+}
+
+/* A thin line from the card's header to the mark, ending in a small dot. */
 .inkwell-side-connector {
 	position: absolute;
 	z-index: 3;
 	height: 1.5px;
 	transform-origin: 0 50%;
 	background: var(--inkwell-swatch, #ffb300);
-	opacity: 0.8;
+	opacity: 0.75;
 	pointer-events: none;
+}
+
+.inkwell-side-connector::after {
+	content: "";
+	position: absolute;
+	right: -3px;
+	top: -2.25px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background: var(--inkwell-swatch, #ffb300);
 }
 
 /* ----- Annotation list panel ----- */
@@ -1060,6 +1191,58 @@
 	display: flex;
 	align-items: center;
 	justify-content: space-between;
+	gap: 6px;
+}
+
+.inkwell-mark-panel-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inkwell-mark-panel button.inkwell-mark-panel-export {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	height: 28px;
+	padding: 0 10px;
+	border-radius: 8px;
+	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 90%, transparent);
+	background: var(--background-primary);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+	color: var(--text-muted);
+	font-size: var(--font-ui-smaller);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.inkwell-mark-panel button.inkwell-mark-panel-export:hover {
+	color: var(--text-normal);
+	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
+}
+
+.inkwell-mark-panel-export-icon {
+	display: inline-flex;
+}
+
+.inkwell-mark-panel-export-icon svg {
+	width: 14px;
+	height: 14px;
+}
+
+/* ----- Annotation notes: Inkwell's callouts take the mark's own color ----- */
+
+.callout[data-callout="inkwell"] {
+	--callout-color: 255, 179, 0;
+	--callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="inkwell-removed"] {
+	--callout-color: 140, 140, 140;
+	--callout-icon: lucide-trash-2;
+	opacity: 0.75;
 }
 
 .inkwell-mark-search {

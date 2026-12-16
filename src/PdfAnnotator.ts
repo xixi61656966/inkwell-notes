@@ -48,6 +48,8 @@ export interface AnnotatorHost {
 	saveSettings(): Promise<void>;
 	attachView(view: { path: string; onExternalChange(): Promise<void> }): void;
 	detachView(view: { path: string; onExternalChange(): Promise<void> }): void;
+	/** Writes the PDF's annotations into its annotation note and shows it. */
+	exportAnnotationNote(pdf: TFile): Promise<void>;
 }
 
 /**
@@ -1169,9 +1171,10 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 
 		const line = this.connector;
 		if (line) {
-			line.style.setProperty("--inkwell-swatch", mark.color);
+			line.style.setProperty("--inkwell-swatch", mark.color === "auto" ? "var(--text-normal)" : mark.color);
 			const startX = side === "right" ? left : left + width;
-			const startY = top + 14;
+			// The middle of the card's header row (border 1 + padding 10 + half of 18).
+			const startY = top + 20;
 			const endX = (side === "right" ? box.right : box.left) - ui.left;
 			const endY = box.top + box.height / 2 - ui.top;
 			const dx = endX - startX;
@@ -1287,6 +1290,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			{
 				open: (entry) => this.revealMark(entry.page, entry.mark.id),
 				close: () => this.toggleMarkList(),
+				exportNote: () => void this.host.exportAnnotationNote(this.file),
 			},
 			(entries, query) => filterMarks(entries, query, markStyleLabel),
 		);
@@ -1296,6 +1300,20 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 
 	private refreshPanel(): void {
 		this.panel?.setEntries(listMarks(this.doc), this.editor?.markId ?? null);
+	}
+
+	/**
+	 * Shows a mark asked for by a link (from an annotation note). Returns false
+	 * while the reader or the ink is not ready yet, so the caller can try again.
+	 */
+	revealMarkFromLink(page: number, id: string): boolean {
+		if (!this.loaded || !this.entryFor(page)) return false;
+		if (!this.findMark(page, id)) {
+			new Notice(t("noteLinkMarkGone"));
+			this.entryFor(page)?.pageEl.scrollIntoView({ block: "start" });
+		} else if (this.hidden) this.entryFor(page)?.pageEl.scrollIntoView({ block: "start" });
+		else this.revealMark(page, id);
+		return true;
 	}
 
 	/** Scrolls the reader to a mark and opens its editor. */

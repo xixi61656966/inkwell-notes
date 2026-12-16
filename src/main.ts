@@ -42,6 +42,8 @@ import { canvasCodec, ensureParentFolder, InkStore, pdfCodec } from "./store";
 import { isImagePath } from "./objects";
 import { configureImages, forgetImage } from "./ui/objectRender";
 import { LegacyImportModal } from "./ui/LegacyImport";
+import { showNote, showPdf, writeAnnotationNote } from "./annotationExport";
+import { createPdfDoc } from "./pdfModel";
 
 const ICON = "pencil";
 
@@ -150,6 +152,39 @@ export default class InkwellPlugin extends Plugin {
 			},
 		});
 		this.addCommand({
+			id: "export-annotation-note",
+			name: t("exportNoteCommand"),
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!isPdf(file)) return false;
+				if (!checking) void this.exportAnnotationNote(file);
+				return true;
+			},
+		});
+		// Right-click a PDF in the file list.
+		this.registerEvent(
+			this.app.workspace.on("file-menu", (menu, file) => {
+				if (!isPdf(file)) return;
+				menu.addItem((item) =>
+					item
+						.setTitle(t("exportNoteCommand"))
+						.setIcon("file-text")
+						.onClick(() => void this.exportAnnotationNote(file, false)),
+				);
+			}),
+		);
+		// "Open in PDF" links in annotation notes: obsidian://inkwell?pdf=…&page=…&mark=…
+		this.registerObsidianProtocolHandler("inkwell", (params) => void this.openMarkFromLink(params));
+		// Annotation note callouts take their mark's color, written as "[!inkwell|ffb300]".
+		this.registerMarkdownPostProcessor((el) => {
+			el.querySelectorAll<HTMLElement>('.callout[data-callout="inkwell"]').forEach((callout) => {
+				const meta = callout.getAttribute("data-callout-metadata") ?? "";
+				if (!/^[0-9a-f]{6}$/i.test(meta)) return;
+				const n = parseInt(meta, 16);
+				callout.style.setProperty("--callout-color", `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
+			});
+		});
+		this.addCommand({
 			id: "import-unified-handwriting",
 			name: t("legacyCommand"),
 			callback: () => this.openLegacyImport(),
@@ -251,6 +286,12 @@ export default class InkwellPlugin extends Plugin {
 					.setTitle(annotator.isHidden() ? t("showPdfTools") : t("hidePdfTools"))
 					.setIcon("file-text")
 					.onClick(() => this.togglePdfTools(annotator)),
+			);
+			menu.addItem((item) =>
+				item
+					.setTitle(t("exportNoteCommand"))
+					.setIcon("file-text")
+					.onClick(() => void this.exportAnnotationNote(active)),
 			);
 		}
 		menu.showAtMouseEvent(evt);
@@ -393,6 +434,47 @@ export default class InkwellPlugin extends Plugin {
 			await this.app.workspace.getLeaf("tab").openFile(note);
 		} catch (e) {
 			new Notice(t("createNoteFailed", { reason: (e as Error).message }));
+		}
+	}
+
+	/**
+	 * Writes a PDF's annotations into its annotation note (created next to the
+	 * PDF the first time, updated in place after that) and shows the note,
+	 * beside the PDF when asked from its reader.
+	 */
+	exportAnnotationNote = async (pdf: TFile, beside = true): Promise<void> => {
+		try {
+			for (const a of this.annotators.values()) if (a.pdfPath === pdf.path) await a.flush();
+			const doc = (await this.pdfStore.load(this.inkPathFor(pdf.path))) ?? createPdfDoc(pdf.path);
+			const note = await writeAnnotationNote(this.app, pdf, doc, this.settings.annotationNoteLocation);
+			if (!note) {
+				new Notice(t("noteNothing"));
+				return;
+			}
+			new Notice(t("noteExported", { name: note.path }));
+			await showNote(this.app, note, beside);
+		} catch (e) {
+			new Notice(t("noteExportFailed", { reason: (e as Error).message }));
+		}
+	};
+
+	/** Opens the PDF named by an annotation note link and shows the mark. */
+	private async openMarkFromLink(params: Record<string, string>): Promise<void> {
+		const path = params.pdf ?? "";
+		const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
+		if (!isPdf(file)) {
+			new Notice(t("noteLinkPdfMissing", { path }));
+			return;
+		}
+		const leaf = await showPdf(this.app, file);
+		const page = Math.max(1, Math.floor(Number(params.page)) || 1);
+		// The reader and Inkwell attach asynchronously: try for a few seconds.
+		for (let i = 0; i < 60; i++) {
+			this.syncAnnotators();
+			const view = leaf.view;
+			const annotator = view instanceof FileView ? this.annotators.get(view) : undefined;
+			if (annotator?.revealMarkFromLink(page, params.mark ?? "")) return;
+			await new Promise((r) => window.setTimeout(r, 100));
 		}
 	}
 

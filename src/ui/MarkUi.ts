@@ -220,28 +220,46 @@ export class MarkEditor {
 	}
 }
 
-/** Fills a side card (shown beside the page) for one mark. */
+/**
+ * Fills a side card (shown beside the page) for one mark, in the mark editor's
+ * look: a header with the mark's color, style and page, the quoted text as a
+ * tinted block, then the Note and Side note. A mark without notes shows one
+ * quiet "click to add" hint instead (none while its editor is open).
+ */
 export function fillSideCard(card: HTMLElement, page: number, mark: Stroke, editing: boolean): void {
 	card.empty();
-	card.style.setProperty("--inkwell-swatch", mark.color);
-	const meta = card.createDiv({ cls: "inkwell-side-meta" });
-	meta.createSpan({ text: t("pageN", { page }) });
-	meta.createSpan({ cls: "inkwell-side-kind", text: markStyleLabel(markStyleOf(mark)) });
-	if (mark.text) section(card, t("markQuote"), excerpt(mark.text, 160), false);
-	section(card, t("markNote"), mark.note || (editing ? "" : t("markClickToAdd")), !mark.note);
-	section(card, t("markSideNote"), mark.sideNote || (editing ? "" : t("markClickToAdd")), !mark.sideNote);
+	card.style.setProperty("--inkwell-swatch", mark.color === "auto" ? "var(--text-normal)" : mark.color);
+
+	const head = card.createDiv({ cls: "inkwell-side-head" });
+	head.createSpan({ cls: "inkwell-side-dot" });
+	head.createSpan({ cls: "inkwell-side-kind", text: markStyleLabel(markStyleOf(mark)) });
+	head.createSpan({ cls: "inkwell-side-page", text: t("pageN", { page }) });
+
+	if (mark.text) {
+		const quote = card.createDiv({ cls: "inkwell-side-quote", attr: { "aria-label": t("markQuote") } });
+		setIcon(quote.createSpan({ cls: "inkwell-side-quote-icon" }), "quote");
+		quote.createSpan({ cls: "inkwell-side-quote-text", text: excerpt(mark.text, 160) });
+	}
+	if (mark.note) section(card, t("markNote"), mark.note, "is-note");
+	if (mark.sideNote) section(card, t("markSideNoteShort"), mark.sideNote, "is-side");
+	if (!mark.note && !mark.sideNote && !editing) {
+		const hint = card.createDiv({ cls: "inkwell-side-hint" });
+		setIcon(hint.createSpan({ cls: "inkwell-side-hint-icon" }), "message-square-plus");
+		hint.createSpan({ text: t("markClickToAddNote") });
+	}
 }
 
-function section(card: HTMLElement, label: string, value: string, empty: boolean): void {
-	if (!value) return;
-	const s = card.createDiv({ cls: "inkwell-side-section" });
+function section(card: HTMLElement, label: string, value: string, cls: string): void {
+	const s = card.createDiv({ cls: `inkwell-side-section ${cls}` });
 	s.createSpan({ cls: "inkwell-side-label", text: label });
-	s.createSpan({ cls: `inkwell-side-value${empty ? " is-empty" : ""}`, text: value });
+	s.createSpan({ cls: "inkwell-side-value", text: value });
 }
 
 export interface MarkListActions {
 	open(entry: MarkEntry): void;
 	close(): void;
+	/** Writes every annotation into the PDF's annotation note. */
+	exportNote(): void;
 }
 
 /** Side panel listing every mark of the PDF, with search. */
@@ -260,7 +278,14 @@ export class MarkListPanel {
 	) {
 		this.el = parent.createDiv({ cls: "inkwell-mark-panel", attr: { "aria-label": t("markList") } });
 		const header = this.el.createDiv({ cls: "inkwell-mark-panel-header" });
-		this.titleEl = header.createEl("strong");
+		this.titleEl = header.createEl("strong", { cls: "inkwell-mark-panel-title" });
+		const exportNote = header.createEl("button", {
+			cls: "inkwell-mark-panel-export",
+			attr: { "aria-label": t("exportNoteDesc"), title: t("exportNoteDesc") },
+		});
+		setIcon(exportNote.createSpan({ cls: "inkwell-mark-panel-export-icon" }), "file-text");
+		exportNote.createSpan({ text: t("exportNote") });
+		exportNote.addEventListener("click", () => this.actions.exportNote());
 		const close = header.createEl("button", { cls: "clickable-icon", attr: { "aria-label": t("close") } });
 		setIcon(close, "x");
 		close.addEventListener("click", () => this.actions.close());

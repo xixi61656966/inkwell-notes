@@ -28,6 +28,8 @@ export interface InkwellSettings {
 	canvasLocation: "folder" | "attachments";
 	/** Where PDF ink files go: Inkwell's folder (under PDF/), or the PDF's attachment folder. */
 	pdfLocation: "folder" | "attachments";
+	/** Where a PDF's new annotation note goes: next to the PDF, or Obsidian's location for new notes. */
+	annotationNoteLocation: "pdf" | "default";
 	inputMode: InputMode;
 	/** Height of new canvases in logical units (canvas width is always 1000). */
 	defaultHeight: number;
@@ -73,6 +75,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	folder: "Inkwell",
 	canvasLocation: "folder",
 	pdfLocation: "folder",
+	annotationNoteLocation: "pdf",
 	inputMode: "pen-only",
 	defaultHeight: 1000,
 	penWidth: 3,
@@ -108,6 +111,9 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 		s.canvasLocation = DEFAULT_SETTINGS.canvasLocation;
 	}
 	if (s.pdfLocation !== "folder" && s.pdfLocation !== "attachments") s.pdfLocation = DEFAULT_SETTINGS.pdfLocation;
+	if (s.annotationNoteLocation !== "pdf" && s.annotationNoteLocation !== "default") {
+		s.annotationNoteLocation = DEFAULT_SETTINGS.annotationNoteLocation;
+	}
 	if (s.inputMode !== "pen-only" && s.inputMode !== "all") s.inputMode = DEFAULT_SETTINGS.inputMode;
 	if (typeof s.defaultHeight !== "number" || !Number.isFinite(s.defaultHeight)) {
 		s.defaultHeight = DEFAULT_SETTINGS.defaultHeight;
@@ -213,6 +219,20 @@ export class InkwellSettingTab extends PluginSettingTab {
 						await this.host.saveSettings();
 						// Existing ink files follow, so every PDF keeps its annotations.
 						await this.host.relocatePdfInk?.();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setNoteLocation"))
+			.setDesc(t("setNoteLocationDesc"))
+			.addDropdown((dd) =>
+				dd
+					.addOption("pdf", t("noteLocationPdf"))
+					.addOption("default", t("noteLocationDefault"))
+					.setValue(s.annotationNoteLocation)
+					.onChange(async (value) => {
+						s.annotationNoteLocation = value === "default" ? "default" : "pdf";
+						await this.host.saveSettings();
 					}),
 			);
 

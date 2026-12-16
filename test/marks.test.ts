@@ -78,7 +78,10 @@ describe("side cards", () => {
 		const long = mark("b", 0, { text: "引用", note: "很长的笔记".repeat(60) });
 		expect(estimateCardHeight(long, 240)).toBeGreaterThan(estimateCardHeight(short, 240) + 200);
 		expect(estimateCardHeight(long, 120)).toBeGreaterThan(estimateCardHeight(long, 240));
-		expect(estimateCardHeight(mark("c", 0), 200)).toBeLessThan(60);
+		expect(estimateCardHeight(mark("c", 0), 200)).toBeLessThan(80);
+		// A quote shows at most 4 lines, however long it is.
+		const quoted = mark("q", 0, { text: "很长的原文".repeat(40), note: "n" });
+		expect(estimateCardHeight(quoted, 120)).toBeLessThan(200);
 	});
 });
 describe("tab lanes", () => {

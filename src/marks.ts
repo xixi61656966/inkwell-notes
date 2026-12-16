@@ -131,23 +131,27 @@ export const SIDE_CARD_MAX_WIDTH = 280;
  * Rough height (CSS px) of a mark's side card at `width`: wide (CJK)
  * characters count about 13 px, others about 7 px; lines are 18 px.
  * Used to tell whether a card would be too long to show beside the page.
+ * Mirrors the card's CSS: 10 px padding and a 1 px border around, 8 px gaps,
+ * an 18 px header, the quote (at most 4 lines, padded and with an icon), and
+ * a 16 px label above each note.
  */
 export function estimateCardHeight(s: Stroke, width: number): number {
-	const inner = Math.max(40, width - 22);
-	const lines = (text: string) => {
+	const inner = Math.max(40, width - 26);
+	const lines = (text: string, room: number) => {
 		let n = 0;
 		for (const para of text.split("\n")) {
 			let w = 0;
 			for (const ch of para) w += (ch.codePointAt(0) ?? 0) > 0x2e80 ? 13 : 7;
-			n += Math.max(1, Math.ceil(w / inner));
+			n += Math.max(1, Math.ceil(w / room));
 		}
 		return n;
 	};
-	let h = 16 + 18; // padding, page and style line
-	const quote = s.text ? excerpt(s.text, 160) : "";
-	for (const text of [quote, s.note ?? "", s.sideNote ?? ""]) {
-		if (text) h += 22 + lines(text) * 18; // label + gap, then the text
+	let h = 22 + 18; // padding and border, header
+	if (s.text) h += 8 + 14 + Math.min(4, lines(excerpt(s.text, 160), Math.max(30, inner - 40))) * 18;
+	for (const text of [s.note ?? "", s.sideNote ?? ""]) {
+		if (text) h += 8 + 16 + lines(text, inner) * 18;
 	}
+	if (!s.note && !s.sideNote) h += 8 + 26; // the "click to add" hint
 	return h;
 }
 
