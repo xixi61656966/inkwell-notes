@@ -1,7 +1,7 @@
 {
   "name": "inkwell-notes",
   "version": "0.1.0",
-  "description": "Pressure-sensitive handwriting canvases inside Obsidian notes, stored as sync-friendly JSON.",
+  "description": "Handwrite in your notes and annotate PDFs in Obsidian's own reader, with pressure-sensitive ink stored as sync-friendly JSON. Pen writes, finger scrolls.",
   "main": "main.js",
   "private": true,
   "scripts": {
@@ -17,10 +17,20 @@
     "obsidian-plugin",
     "handwriting",
     "stylus",
-    "ink"
+    "ink",
+    "pdf",
+    "annotation"
   ],
   "author": "Mesoul",
   "license": "PolyForm-Noncommercial-1.0.0",
+  "homepage": "https://github.com/xixi61656966/inkwell-notes#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/xixi61656966/inkwell-notes.git"
+  },
+  "bugs": {
+    "url": "https://github.com/xixi61656966/inkwell-notes/issues"
+  },
   "devDependencies": {
     "@types/node": "^20.11.0",
     "esbuild": "^0.24.0",

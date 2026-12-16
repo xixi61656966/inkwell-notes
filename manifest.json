@@ -3,7 +3,8 @@
 	"name": "Inkwell",
 	"version": "0.1.0",
 	"minAppVersion": "1.4.0",
-	"description": "Pressure-sensitive handwriting canvases inside your notes, stored as sync-friendly JSON. Pen writes, finger scrolls.",
+	"description": "Handwrite in your notes and annotate PDFs in Obsidian's own reader, with pressure-sensitive ink stored as sync-friendly JSON. Pen writes, finger scrolls.",
 	"author": "Mesoul",
-	"isDesktopOnly": false
+	"isDesktopOnly": false,
+	"authorUrl": "https://github.com/xixi61656966"
 }

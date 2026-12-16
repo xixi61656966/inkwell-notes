@@ -1,0 +1,510 @@
+<!doctype html>
+<!--
+  Source of "docs/Inkwell 功能介绍.pdf". To rebuild the PDF (from the repo root):
+  msedge --headless=new --no-pdf-header-footer --print-to-pdf="docs/Inkwell 功能介绍.pdf" "file:///<repo>/docs/overview.zh-CN.html"
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Inkwell 功能介绍</title>
+<style>
+	@page { size: A4; margin: 0; }
+	:root {
+		--ink: #1f2330;
+		--text: #2d3240;
+		--muted: #646b7a;
+		--faint: #9aa0ab;
+		--line: #e3e5ea;
+		--soft: #f5f6f8;
+		--accent: #7c3aed;
+		--accent-soft: #f4f0ff;
+		--amber: #ffb300;
+		--blue: #1a5cff;
+		--pink: #ff2e7e;
+		--red: #e50914;
+		--green: #00b37e;
+	}
+	* { box-sizing: border-box; }
+	html, body { margin: 0; padding: 0; }
+	body {
+		font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+		color: var(--text);
+		font-size: 10pt;
+		line-height: 1.62;
+		-webkit-print-color-adjust: exact;
+		print-color-adjust: exact;
+	}
+	.page {
+		position: relative;
+		width: 210mm;
+		height: 297mm;
+		padding: 16mm 17mm 18mm;
+		overflow: hidden;
+		page-break-after: always;
+		break-after: page;
+		background: #fff;
+	}
+	.page:last-child { page-break-after: auto; break-after: auto; }
+	.foot {
+		position: absolute;
+		left: 17mm; right: 17mm; bottom: 10mm;
+		display: flex; justify-content: space-between;
+		padding-top: 2.5mm;
+		border-top: 1px solid var(--line);
+		font-size: 7.5pt; color: var(--faint);
+	}
+	h1.sec {
+		display: flex; align-items: baseline; gap: 3mm;
+		margin: 0 0 5mm; padding-bottom: 2.5mm;
+		border-bottom: 2px solid var(--ink);
+		font-size: 17pt; color: var(--ink);
+	}
+	h1.sec .n { color: var(--accent); font-size: 13pt; }
+	h2 { margin: 5mm 0 2mm; font-size: 11pt; color: var(--ink); }
+	p { margin: 0 0 2.5mm; }
+	ul { margin: 0 0 2.5mm; padding-left: 5mm; }
+	li { margin: 0.6mm 0; }
+	b, strong { color: var(--ink); }
+	code {
+		font-family: "Cascadia Mono", Consolas, monospace;
+		font-size: 8.2pt;
+		padding: 0.2mm 1.2mm;
+		border-radius: 1.2mm;
+		background: var(--soft);
+		border: 1px solid var(--line);
+	}
+	kbd {
+		font-family: inherit; font-size: 8pt;
+		padding: 0 1.4mm; border: 1px solid #c9ccd4; border-bottom-width: 2px; border-radius: 1.2mm;
+		background: #fff;
+	}
+	.note {
+		margin: 4mm 0 0;
+		padding: 3mm 4mm;
+		border-radius: 2mm;
+		background: var(--accent-soft);
+		border-left: 3px solid var(--accent);
+		font-size: 9pt;
+	}
+	.note.warn { background: #fff8e6; border-left-color: var(--amber); }
+	.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+	.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3.5mm; }
+	.card {
+		padding: 3.5mm 4mm;
+		border: 1px solid var(--line);
+		border-radius: 3mm;
+		box-shadow: 0 1px 2px rgba(0,0,0,.04);
+		font-size: 9pt;
+		color: var(--muted);
+	}
+	.card h3 { margin: 0 0 1.5mm; font-size: 10.5pt; color: var(--ink); display: flex; align-items: center; gap: 2mm; }
+	.dot { width: 2.6mm; height: 2.6mm; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+	table { width: 100%; border-collapse: collapse; font-size: 8.8pt; margin: 1mm 0 3mm; }
+	th { text-align: left; font-size: 8pt; color: var(--muted); background: var(--soft); padding: 1.8mm 2.5mm; border-bottom: 1px solid var(--line); }
+	td { padding: 2mm 2.5mm; border-bottom: 1px solid var(--line); vertical-align: top; }
+	td:first-child { font-weight: 600; color: var(--ink); white-space: nowrap; }
+	table.compact td { padding: 1.25mm 2.5mm; }
+	table.compact th { padding: 1.3mm 2.5mm; }
+	.caption { font-size: 7.8pt; color: var(--faint); text-align: center; margin-top: 1.5mm; }
+
+	/* ----- Cover ----- */
+	.cover { padding: 0; }
+	.cover .top {
+		position: relative;
+		height: 128mm;
+		background: #20232e;
+		color: #fff;
+		padding: 34mm 19mm 0;
+		overflow: hidden;
+	}
+	.cover h1 { margin: 0; font-size: 46pt; line-height: 1.1; letter-spacing: .5pt; }
+	.cover .sub { margin-top: 5mm; font-size: 14pt; line-height: 1.55; color: #d9dbe3; }
+	.cover .ver { margin-top: 9mm; font-size: 8.5pt; color: #9ea3b3; }
+	.cover svg.strokes { position: absolute; right: -6mm; top: 30mm; width: 140mm; height: 95mm; }
+	.cover .body { padding: 13mm 19mm 0; background: #faf9f6; height: 169mm; }
+	.cover .lead { font-size: 11pt; line-height: 1.75; color: var(--text); }
+	.tags { display: flex; flex-wrap: wrap; gap: 2.2mm; margin-top: 6mm; }
+	.tags span {
+		font-size: 8.3pt; padding: 1.1mm 3mm; border-radius: 99px;
+		border: 1px solid #d6d8de; background: #fff; color: var(--text);
+	}
+	.tags span.new { border-color: #cdb8ff; background: var(--accent-soft); color: var(--accent); }
+	.cover .foot { border-top: 0; left: 19mm; right: 19mm; }
+
+	/* ----- Toolbar mockup ----- */
+	.toolbar {
+		display: inline-flex; align-items: center; gap: 1.2mm;
+		padding: 1.6mm 3mm; margin: 2mm 0 1mm;
+		border-radius: 99px; background: #fff; border: 1px solid var(--line);
+		box-shadow: 0 2px 8px rgba(0,0,0,.08);
+	}
+	.toolbar .b { width: 7mm; height: 7mm; border-radius: 2mm; display: flex; align-items: center; justify-content: center; }
+	.toolbar .b.on { background: var(--accent-soft); }
+	.toolbar .b svg { width: 4.4mm; height: 4.4mm; stroke: var(--ink); fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+	.toolbar .sep { width: 1px; height: 5mm; background: var(--line); margin: 0 1.2mm; }
+	.toolbar .swatch { width: 4.6mm; height: 4.6mm; border-radius: 50%; background: var(--blue); margin: 0 1.2mm; }
+	.toolbar .width { width: 6mm; height: 1.2mm; border-radius: 1mm; background: var(--blue); margin: 0 1.2mm; }
+
+	/* ----- TOC ----- */
+	.toc { display: grid; grid-template-columns: 1fr 1fr; column-gap: 9mm; }
+	.toc div { display: flex; justify-content: space-between; padding: 1.6mm 0; border-bottom: 1px dashed var(--line); }
+	.toc .n { color: var(--accent); font-weight: 700; margin-right: 2mm; }
+
+	/* ----- Mark styles ----- */
+	.styles { display: flex; justify-content: space-between; margin: 2mm 0 2mm; }
+	.styles div { text-align: center; font-size: 7.8pt; color: var(--muted); width: 22mm; }
+	.styles .g { display: inline-block; font-weight: 700; font-size: 11pt; padding: 0.4mm 2mm; margin-bottom: 1mm; color: var(--ink); }
+
+	/* ----- PDF page + side card mockup ----- */
+	.reader { position: relative; display: flex; gap: 7mm; align-items: flex-start; padding: 5mm 6mm; border-radius: 3mm; background: #eceef2; }
+	.paper { flex: 1; background: #fff; padding: 5mm 6mm; font-family: "SimSun", "Songti SC", serif; font-size: 9pt; line-height: 2; color: #333; box-shadow: 0 1px 3px rgba(0,0,0,.15); position: relative; }
+	.paper .hl { background: #ffd36a; }
+	.paper .ul { border-bottom: 2px solid var(--blue); }
+	.paper .bx { outline: 1.5px solid var(--red); outline-offset: 1px; }
+	.tab { position: absolute; right: -2.2mm; width: 2.2mm; border-radius: 0 1.2mm 1.2mm 0; }
+	.side {
+		width: 58mm; flex-shrink: 0; background: #fff; border-radius: 3mm; padding: 2.6mm 3mm;
+		border: 1px solid #dfe1e6;
+		box-shadow: 0 1px 2px rgba(0,0,0,.06), 0 6px 16px rgba(0,0,0,.08);
+		font-family: "Segoe UI", "Microsoft YaHei UI", sans-serif; font-size: 8pt; line-height: 1.5;
+	}
+	.side .head { display: flex; align-items: center; gap: 1.8mm; }
+	.side .head .kind { flex: 1; font-weight: 700; color: var(--ink); }
+	.side .head .pg { font-size: 7pt; color: var(--faint); background: #eef0f3; border-radius: 99px; padding: 0 2mm; }
+	.side .quote { margin-top: 2mm; padding: 1.8mm 2.5mm; border-radius: 2mm; background: #fff6e0; box-shadow: inset 2.5px 0 0 var(--amber); color: var(--ink); }
+	.side .lab { margin-top: 2mm; font-size: 6.8pt; font-weight: 700; letter-spacing: .3pt; color: var(--faint); }
+	.side .val { color: var(--ink); }
+	.side .val.muted { color: var(--muted); }
+	.connector { position: absolute; height: 1.2px; background: var(--amber); transform-origin: 0 50%; }
+
+	/* ----- Annotation note mockup ----- */
+	.obs {
+		border: 1px solid var(--line); border-radius: 3mm; overflow: hidden;
+		box-shadow: 0 2px 10px rgba(0,0,0,.06);
+	}
+	.obs .bar { display: flex; gap: 1.5mm; align-items: center; padding: 2mm 3.5mm; background: var(--soft); border-bottom: 1px solid var(--line); font-size: 8pt; color: var(--muted); }
+	.obs .bar i { width: 2.2mm; height: 2.2mm; border-radius: 50%; background: #d4d6dc; display: inline-block; }
+	.obs .doc { padding: 3mm 7mm 3.5mm; font-size: 9pt; }
+	.obs .props { font-size: 7.8pt; color: var(--muted); border-bottom: 1px solid var(--line); padding-bottom: 2mm; margin-bottom: 3mm; }
+	.obs .props b { color: var(--muted); font-weight: 600; display: inline-block; width: 22mm; }
+	.obs .props a { color: var(--accent); }
+	.obs h3 { margin: 0 0 2mm; font-size: 14pt; color: var(--ink); }
+	.obs h4 { margin: 2.5mm 0 1.5mm; font-size: 11pt; color: var(--accent); text-decoration: underline; text-decoration-color: #cdb8ff; text-underline-offset: 1mm; }
+	.callout { border-radius: 1.8mm; padding: 1.8mm 3.5mm; margin: 0 0 2mm; }
+	.callout .t { display: flex; align-items: center; gap: 1.6mm; font-weight: 700; font-size: 8.6pt; margin-bottom: 1mm; }
+	.callout .t a { font-weight: 600; text-decoration: underline; }
+	.callout .t svg { width: 3.6mm; height: 3.6mm; fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+	.callout p { margin: 0.6mm 0; color: var(--ink); }
+	.mine { position: relative; margin: 0 0 3mm; padding: 1.5mm 2.5mm; border: 1.5px dashed #b9a2ff; border-radius: 2mm; background: #fcfaff; }
+	.mine .flag { position: absolute; right: 2mm; top: -2.6mm; font-size: 7pt; padding: 0 2mm; border-radius: 99px; background: var(--accent); color: #fff; }
+
+	/* ----- Palette ----- */
+	.pal { display: flex; gap: 3.2mm; margin: 2mm 0 1mm; flex-wrap: wrap; }
+	.pal div { text-align: center; font-size: 6.8pt; color: var(--muted); width: 9mm; }
+	.pal i { display: block; width: 7mm; height: 7mm; margin: 0 auto 0.8mm; border-radius: 50%; box-shadow: inset 0 1px 1px rgba(255,255,255,.45), inset 0 -2px 3px rgba(0,0,0,.12), 0 1px 3px rgba(0,0,0,.25); }
+</style>
+</head>
+<body>
+
+<!-- ================= 1. Cover ================= -->
+<section class="page cover">
+	<div class="top">
+		<h1>Inkwell</h1>
+		<div class="sub">Obsidian 手写笔记与 PDF 批注插件<br>功能介绍</div>
+		<div class="ver">版本 0.1.0（早期预览版）· 2026 年 12 月</div>
+		<svg class="strokes" viewBox="0 0 400 270" fill="none" stroke-linecap="round" stroke-linejoin="round">
+			<path d="M60 130 C 120 70, 170 130, 230 70 S 330 40, 380 10" stroke="#ffffff" stroke-width="7"/>
+			<path d="M20 200 C 90 140, 150 180, 210 110 S 320 60, 390 90" stroke="#e09f00" stroke-width="24"/>
+			<path d="M250 150 L 275 110 L 300 150 Z" stroke="#1a9be0" stroke-width="6"/>
+			<circle cx="335" cy="150" r="23" stroke="#13a37a" stroke-width="6"/>
+			<path d="M90 245 C 170 215, 260 210, 400 235" stroke="#ff2e7e" stroke-width="5"/>
+		</svg>
+	</div>
+	<div class="body">
+		<div class="lead">Inkwell 让你在 Obsidian 里像在纸上一样书写：在 Markdown 笔记中嵌入手写画布，直接在 Obsidian 自带的 PDF 阅读器里写字、画重点、做批注，再把批注整理成笔记。所有笔迹都保存在库里的 JSON 文件中，可以在电脑和安卓平板之间同步，原始 PDF 从不被修改。</div>
+		<div class="tags">
+			<span>手写画布</span><span>五种笔型</span><span>压感与模拟笔压</span><span>局部橡皮擦</span><span>套索编辑</span><span>图形识别</span>
+			<span>文字框与图片</span><span>纸张模板</span><span>双指缩放</span><span>PDF 书写</span><span>七种文字标记</span><span>笔记与旁注</span>
+			<span>侧边卡片</span><span class="new">批注导出为笔记</span><span>页外书写与空白页</span><span>导出 PDF / 图片</span><span>可合并的同步格式</span>
+			<span>不联网</span><span>中英文界面</span>
+		</div>
+	</div>
+	<div class="foot"><span>作者 Mesoul · PolyForm Noncommercial 1.0.0 · github.com/xixi61656966/inkwell-notes</span><span>桌面端与安卓平板</span></div>
+</section>
+
+<!-- ================= 2. Overview ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">01</span>一览</h1>
+	<p>Inkwell 面向两类最常见的手写场景：在笔记里随手写画，以及在 PDF 上读书、做批注。两者共用同一套工具、颜色和手势，数据格式也相同。</p>
+	<div class="grid3">
+		<div class="card"><h3><span class="dot" style="background:var(--accent)"></span>手写画布</h3>在任意 Markdown 笔记中插入画布，阅读视图和实时预览都能书写。支持纸张模板、文字框、图片、缩放和导出。</div>
+		<div class="card"><h3><span class="dot" style="background:var(--amber)"></span>PDF 批注</h3>直接在 Obsidian 自带的 PDF 阅读器里书写和标记文字；写笔记与旁注，在页边查看，导出成笔记或带批注的 PDF。</div>
+		<div class="card"><h3><span class="dot" style="background:var(--green)"></span>数据与同步</h3>笔迹存为可读的 JSON；每一笔都有唯一 id，多设备的修改会被合并而不是覆盖。原始 PDF 永远只读。</div>
+	</div>
+
+	<h2>悬浮工具栏</h2>
+	<p>画布和 PDF 上都有同一个悬浮工具栏。中间一组只显示当前工具需要的选项：笔显示颜色和粗细，文字框显示颜色和字号，橡皮擦显示大小和模式，套索不显示。</p>
+	<div class="toolbar">
+		<div class="b on"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 7l3 3"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><path d="M9 15l-4 5h6l2-2"/><path d="M9 15l8-11 4 3-8 11z"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><path d="M5 5h14M12 5v15"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><path d="M8 20h12"/><path d="M4 15l9-9 6 6-7 7H8z"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="5"/><path d="M8 14c-1 3 0 6 3 6"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 16l5-5 5 5 3-3 5 5"/></svg></div>
+		<div class="sep"></div>
+		<div class="swatch"></div><div class="width"></div>
+		<div class="sep"></div>
+		<div class="b"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 010 12h-3"/></svg></div>
+		<div class="b"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 000 12h3"/></svg></div>
+	</div>
+	<div style="font-size:7.8pt;color:var(--muted)">笔 · 荧光笔 · 文字框 · 橡皮擦 · 套索 · 插入图片 ｜ 颜色 · 粗细 ｜ 撤销 · 重做（PDF 上另有阅读、文字标记、空白页、页外书写、批注列表和导出）</div>
+
+	<h2>目录</h2>
+	<div class="toc">
+		<div><span><span class="n">01</span>一览</span><span>2</span></div>
+		<div><span><span class="n">05</span>输入、手势与颜色</span><span>6</span></div>
+		<div><span><span class="n">02</span>手写画布</span><span>3</span></div>
+		<div><span><span class="n">06</span>数据与同步</span><span>7</span></div>
+		<div><span><span class="n">03</span>PDF 批注</span><span>4</span></div>
+		<div><span><span class="n">07</span>设置、安装与验证状态</span><span>8</span></div>
+		<div><span><span class="n">04</span>批注导出为笔记</span><span>5</span></div>
+		<div></div>
+	</div>
+
+	<div class="note">原则：<b>你的文件不会被悄悄改坏。</b>原始 PDF 只读；读不懂的笔迹文件绝不覆盖，而是另存一份恢复副本；更新批注笔记时，你在里面写的内容会保留。Inkwell 不发起任何网络请求。</div>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>2</span></div>
+</section>
+
+<!-- ================= 3. Canvas ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">02</span>手写画布</h1>
+	<p>点笔记右上角的铅笔按钮、左侧边栏的铅笔图标、编辑区右键菜单或命令面板，都可以插入画布。画布以 <code>inkwell</code> 代码块的形式嵌在笔记里，同一个画布可以嵌入多篇笔记。停笔约一秒后自动保存。</p>
+	<h2>书写工具</h2>
+	<table>
+		<tr><th style="width:22mm">工具</th><th>说明</th></tr>
+		<tr><td>笔</td><td>五种笔型：<b>中性笔</b>（默认）、<b>钢笔</b>（随书写方向粗细变化）、<b>圆珠笔</b>（粗细均匀）、<b>铅笔</b>（细微颗粒质感）、<b>毛笔</b>（随压力从极细到很粗）。粗细五档。手写笔使用真实压感；鼠标和手指按书写速度模拟笔压，起笔和收笔自然收尖。</td></tr>
+		<tr><td>荧光笔</td><td>半透明，画在笔迹下层，不会盖住字。颜色和粗细独立记忆。</td></tr>
+		<tr><td>橡皮擦</td><td><b>局部擦除</b>只擦掉划过的部分，或切换为<b>整笔擦除</b>；四种大小。鼠标或悬停的手写笔下会显示擦除范围的圆圈。手写笔的橡皮擦端可直接擦除。</td></tr>
+		<tr><td>套索</td><td>圈选后可移动、拖角等比缩放、改色、复制一份、复制、剪切、删除；点空白处粘贴。直接按住图片或文字框即可拖动。</td></tr>
+		<tr><td>图形识别</td><td>画完一笔后停住约半秒，自动变成规整的直线（接近水平、竖直或 45° 时拉正）、三角形、矩形、圆或椭圆。可在设置里关闭。</td></tr>
+		<tr><td>文字框</td><td>点一下即可打字，点已有文字框可修改；颜色和字号（五档）在工具栏选。中日韩文字可在任意字之间换行。</td></tr>
+		<tr><td>图片</td><td>从库中选择，或从本设备上传（保存到笔记的附件位置）。插入后处于选中状态，可直接移动、缩放；位于笔迹下层，可在图上书写。</td></tr>
+	</table>
+	<h2>画布本身</h2>
+	<div class="grid2">
+		<div class="card"><h3>纸张模板</h3>空白、横线、方格、点阵、康奈尔五种样式，三档线距，七种纸色（含深色黑板）。每个画布单独设置，也可设为默认。</div>
+		<div class="card"><h3>大小与全屏</h3>拖动底部横条调整高度（不会截掉已有笔迹），一键加长，或全屏书写，按 <kbd>Esc</kbd> 退出。</div>
+		<div class="card"><h3>缩放</h3>双指捏合，或在电脑上按住 <kbd>Ctrl</kbd> 滚动滚轮，最大 400%。单指平移，点百分比恢复 100%。缩放只在本机生效。</div>
+		<div class="card"><h3>导出</h3>导出为 PNG 图片或矢量 PDF（保存到笔记的附件文件夹），或直接复制为图片。文字框和图片一并导出。</div>
+	</div>
+	<div class="note">撤销与重做覆盖所有操作：书写、擦除、套索移动、改色、文字编辑、插入图片。清空画布需要连点两次，并且同样可以撤销。</div>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>3</span></div>
+</section>
+
+<!-- ================= 4. PDF ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">03</span>PDF 批注</h1>
+	<p>像平常一样在 Obsidian 里打开 PDF。Inkwell 在阅读器底部加一个悬浮工具栏，滚动、缩放、搜索和链接仍由阅读器负责。<b>原 PDF 文件不会被修改。</b></p>
+	<h2>工具</h2>
+	<ul>
+		<li><b>阅读</b>（默认）：照常选择文字，旁边弹出小菜单，一键用色板中的颜色标记、写笔记或复制。</li>
+		<li><b>笔、荧光笔、橡皮擦、套索、文字框、图片</b>：与画布用法相同，撤销和重做可以跨页。用手写笔时手指仍负责滚动。</li>
+		<li><b>文字标记工具</b>：用手写笔在文字上拖过即可标记，适合平板上难以操作原生选区的情况。</li>
+	</ul>
+	<h2>七种文字标记样式</h2>
+	<div class="styles">
+		<div><span class="g" style="background:var(--amber)">Ab</span><br>高亮</div>
+		<div><span class="g" style="border-bottom:2px solid var(--blue)">Ab</span><br>下划线</div>
+		<div><span class="g" style="border-bottom:2px dashed var(--pink)">Ab</span><br>虚线</div>
+		<div><span class="g" style="border-bottom:2px dotted var(--red)">Ab</span><br>点线</div>
+		<div><span class="g" style="text-decoration:line-through 2px var(--blue)">Ab</span><br>删除线</div>
+		<div><span class="g" style="outline:1.5px solid var(--green)">Ab</span><br>方框</div>
+		<div><span class="g" style="background:#d6e4ff;border-left:2.5px solid var(--blue)">Ab</span><br>批注标记</div>
+	</div>
+	<p style="font-size:9pt">高亮以原色“正片叠底”的方式叠在页面上：纸面变成饱满的颜色，印刷的黑字保持清晰，就像真的马克笔。</p>
+
+	<h2>笔记、旁注与侧边卡片</h2>
+	<div class="reader">
+		<div class="paper">
+			学习新知识时，与其一口气读完，不如<span class="hl">隔几天再回顾一次。每次回顾都在提醒大脑</span>：这件事值得记住。间隔越长，<span class="ul">提取越费力，记得也越牢</span>。所以复习计划应当由密到疏，而不是在考试前集中重复。
+			<span class="tab" style="top:9mm;height:5mm;background:var(--amber)"></span>
+			<span class="tab" style="top:17mm;height:4mm;background:var(--blue)"></span>
+		</div>
+		<div class="side">
+			<div class="head"><span class="dot" style="background:var(--amber);box-shadow:0 0 0 2px #ffe9b0"></span><span class="kind">高亮</span><span class="pg">第 12 页</span></div>
+			<div class="quote">隔几天再回顾一次。每次回顾都在提醒大脑</div>
+			<div class="lab">笔记</div>
+			<div class="val">间隔重复：第 1、3、7、14 天各复习一次。</div>
+			<div class="lab">旁注</div>
+			<div class="val muted">对照第 5 章的实验数据</div>
+		</div>
+	</div>
+	<div class="caption">鼠标悬停在高亮上，页边出现批注卡片；放不下卡片时，页面侧边贴出同色的小书签（示意图）</div>
+	<ul style="margin-top:2mm">
+		<li>点一下标记打开<b>编辑面板</b>：改样式和颜色、查看原文、写<b>笔记</b>与<b>旁注</b>、复制文字或复制为带页码链接的引用、删除。一次编辑只算一步撤销。</li>
+		<li><b>侧边卡片</b>与编辑面板风格一致，宽度随页边空间自适应；空间不够或笔记太长时，改为在页面侧边贴一个同色<b>小书签</b>（同一行的并排错开），点它即可查看和编辑。</li>
+		<li><b>批注列表</b>：查看并搜索这份 PDF 的全部批注（原文、笔记、页码、样式），点一条跳转过去；列表顶部可以<b>导出为笔记</b>（见下一页）。</li>
+	</ul>
+	<h2>页外书写、空白页与导出</h2>
+	<ul>
+		<li><b>页外书写</b>：每页四周多出可书写的空白（左右各半页宽、上下各四分之一页高），每个 PDF 单独记住开关；关掉后页外笔迹只是隐藏。</li>
+		<li><b>空白页</b>：在当前页后插入空白手写页，连点两次 × 删除。</li>
+		<li><b>导出 PDF</b>：生成 <code>&lt;文件名&gt; (Inkwell).pdf</code>，笔迹与标记以矢量写入，文字仍可选中；空白页和页外笔迹一并导出。</li>
+	</ul>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>4</span></div>
+</section>
+
+<!-- ================= 5. Annotation note ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">04</span>批注导出为笔记</h1>
+	<p>读完一份 PDF，可以把全部批注整理成一篇 Markdown 笔记，和你的其他笔记放在一起搜索、链接和复习。入口有三个：<b>批注列表顶部的“导出为笔记”</b>、命令面板里的“把此 PDF 的批注导出为笔记”，或在文件列表里<b>右键 PDF</b>。</p>
+	<div class="obs">
+		<div class="bar"><i></i><i></i><i></i><span style="margin-left:2mm">学习心理学 批注.md</span></div>
+		<div class="doc">
+			<div class="props"><b>inkwell-pdf</b><a>学习心理学.pdf</a><br><b>inkwell-updated</b>2026-12-15 23:40</div>
+			<h3>学习心理学 的批注</h3>
+			<h4>第 12 页</h4>
+			<div class="callout" style="background:#fff6e0">
+				<div class="t" style="color:#b37d00"><svg viewBox="0 0 24 24" stroke="#b37d00"><path d="M9 15l-4 5h6l2-2"/><path d="M9 15l8-11 4 3-8 11z"/></svg>高亮 · <a style="color:#b37d00">在 PDF 中打开</a></div>
+				<p>隔几天再回顾一次。每次回顾都在提醒大脑</p>
+				<p><b>笔记：</b>间隔重复：第 1、3、7、14 天各复习一次。</p>
+				<p><b>旁注：</b>对照第 5 章的实验数据</p>
+			</div>
+			<div class="mine"><span class="flag">你写的内容</span>和我自己的 Anki 设置对比：现在是 1、4、10 天，可以试试拉长。</div>
+			<div class="callout" style="background:#eaf0ff">
+				<div class="t" style="color:#1a5cff"><svg viewBox="0 0 24 24" stroke="#1a5cff"><path d="M9 15l-4 5h6l2-2"/><path d="M9 15l8-11 4 3-8 11z"/></svg>下划线 · <a style="color:#1a5cff">在 PDF 中打开</a></div>
+				<p>提取越费力，记得也越牢</p>
+			</div>
+			<h4>第 15 页</h4>
+			<div class="callout" style="background:#ffeaea">
+				<div class="t" style="color:#c00812"><svg viewBox="0 0 24 24" stroke="#c00812"><path d="M9 15l-4 5h6l2-2"/><path d="M9 15l8-11 4 3-8 11z"/></svg>方框 · <a style="color:#c00812">在 PDF 中打开</a></div>
+				<p>提取练习比重复阅读更有效</p>
+				<p><b>笔记：</b>本章结论</p>
+			</div>
+		</div>
+	</div>
+	<div class="caption">导出的笔记（示意图）：每条批注是一个和标记同色的标注块</div>
+	<h2>笔记里有什么</h2>
+	<ul>
+		<li>批注按页分组，<b>页标题本身就是链接</b>，点击打开 PDF 的对应页；PDF 的反向链接里也能看到这篇笔记。</li>
+		<li>每条批注是一个<b>同色标注块</b>：样式名、原文、笔记和旁注。点 <b>在 PDF 中打开</b> 会打开 PDF、滚到这条批注并打开它的编辑面板。</li>
+		<li>笔记默认叫 <code>&lt;文件名&gt; 批注.md</code>，放在 PDF 旁边（也可以在设置里改成“新笔记默认位置”）。它通过 <code>inkwell-pdf</code> 属性找到对应的 PDF，所以笔记可以随意改名或移动。</li>
+	</ul>
+	<h2>再次导出：更新而不是覆盖</h2>
+	<ul>
+		<li>你写在某条批注或某个页标题<b>下面</b>的内容会跟着它保留，批注改了、换了位置或新增了批注都不会乱。</li>
+		<li>在 PDF 里删掉的批注，如果下面有你写的内容，会移到最后的“<b>已删除的批注</b>”一节；没有写过东西的直接去掉。</li>
+	</ul>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>5</span></div>
+</section>
+
+<!-- ================= 6. Input, gestures, colors ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">05</span>输入、手势与颜色</h1>
+	<div class="grid2" style="gap:8mm">
+		<div>
+			<h2 style="margin-top:0">笔与手指分工</h2>
+			<ul>
+				<li>默认由手写笔和鼠标书写，手指负责滚动；也可在设置里让手指书写。</li>
+				<li><b>防误触</b>：书写时搭在屏幕上的手掌会被忽略。</li>
+				<li>手写笔的<b>橡皮擦端</b>或侧键可直接擦除。</li>
+			</ul>
+			<h2>手势</h2>
+			<ul>
+				<li><b>两指轻点</b>撤销，<b>三指轻点</b>重做（可关闭），屏幕上会短暂提示。</li>
+				<li><b>双指捏合</b>缩放画布，单指平移。</li>
+				<li>笔尖停住约半秒触发<b>图形识别</b>，平板上有轻微振动反馈。</li>
+			</ul>
+		</div>
+		<div>
+			<h2 style="margin-top:0">笔迹质感</h2>
+			<ul>
+				<li>输入平滑与填充轮廓渲染，线条圆润无锯齿。</li>
+				<li>没有压感的鼠标和手指按速度模拟笔压，写得快的地方更细，收笔自然收尖。</li>
+				<li>大画布在放大时自动控制位图大小，避免占用过多内存。</li>
+			</ul>
+			<h2>界面语言</h2>
+			<p>支持简体中文和英文，默认跟随 Obsidian，也可手动选择。</p>
+		</div>
+	</div>
+	<h2>两套可编辑的色板</h2>
+	<p style="margin:0"><b>笔迹色板</b>（笔和文字框使用，另有一个随主题变黑或变白的主题色）：</p>
+	<div class="pal">
+		<div><i style="background:#e50914"></i>正红</div><div><i style="background:#ff6a00"></i>橙</div><div><i style="background:#ffb300"></i>琥珀黄</div><div><i style="background:#00b37e"></i>翠绿</div><div><i style="background:#00a3ff"></i>天蓝</div>
+		<div><i style="background:#1a5cff"></i>亮蓝</div><div><i style="background:#7b2cff"></i>紫</div><div><i style="background:#ff2e7e"></i>玫红</div><div><i style="background:#8b5a2b"></i>棕</div><div><i style="background:#6b7280"></i>灰</div>
+	</div>
+	<p style="margin:2mm 0 0"><b>高亮色板</b>（PDF 文字标记和荧光笔使用）：</p>
+	<div class="pal">
+		<div><i style="background:#ffb300"></i>琥珀黄</div><div><i style="background:#1a5cff"></i>亮蓝</div><div><i style="background:#ff2e7e"></i>玫红</div><div><i style="background:#e50914"></i>正红</div>
+	</div>
+	<ul style="margin-top:2mm">
+		<li>任何颜色面板里点 <b>+</b>：用取色器挑一个颜色，它会保存到色板并立即使用。</li>
+		<li>点<b>铅笔按钮</b>进入编辑状态，颜色上出现 ×，点一下即可删除（最后一个颜色不能删）。</li>
+		<li>正在使用但不在色板里的颜色以虚线圈标出，点一下就能加入色板。</li>
+	</ul>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>6</span></div>
+</section>
+
+<!-- ================= 7. Data & sync ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">06</span>数据与同步</h1>
+	<h2 style="margin-top:0">文件放在哪里</h2>
+	<table>
+		<tr><th style="width:28mm">内容</th><th style="width:48mm">默认位置</th><th>可选位置</th></tr>
+		<tr><td>手写画布</td><td><code>Inkwell/ink-日期-时间-id.json</code></td><td>跟随附件位置（放在笔记旁边的附件文件夹）</td></tr>
+		<tr><td>PDF 笔迹与批注</td><td><code>Inkwell/PDF/文件名-编号.json</code></td><td>跟随附件位置（例如 PDF 同级的 <code>attachment</code> 文件夹，文件名 <code>文件名-编号.inkwell.json</code>）；切换时已有文件自动移动并合并</td></tr>
+		<tr><td>批注笔记</td><td>PDF 旁边：<code>文件名 批注.md</code></td><td>Obsidian 的新笔记默认位置；已有的批注笔记无论放在哪里都会原地更新</td></tr>
+		<tr><td>插入与上传的图片</td><td>笔记或 PDF 的附件位置</td><td>—</td></tr>
+		<tr><td>导出文件</td><td>画布：笔记的附件文件夹；PDF：原 PDF 旁边</td><td>—</td></tr>
+	</table>
+	<p>给 PDF 改名或移动时，它的笔迹文件会跟着走。</p>
+	<h2>为同步而设计</h2>
+	<ul>
+		<li>每一笔都有唯一 id，被擦掉的笔画会记为“已删除”；文字标记的修改以最后修改时间为准。</li>
+		<li>每次保存都会先和磁盘上的文件<b>合并</b>，而不是覆盖：两台设备离线书写后再同步，笔迹都会保留。</li>
+		<li>已打开的画布和 PDF 在文件被同步软件更新后会自动刷新。</li>
+		<li>读不懂的文件绝不覆盖，你的笔迹会另存为 <code>*.recovered-*.json</code>。</li>
+		<li>JSON 格式每笔一行，便于查看差异和处理冲突文件。</li>
+	</ul>
+	<div class="note warn">Inkwell 只能合并它“看得到”的版本。如果同步软件在 Inkwell 未打开某个文件时直接用另一份副本替换了它，只存在于被替换版本里的笔画会丢失。建议在一台设备上写完、等同步完成后再到另一台设备上写。</div>
+	<h2>隐私</h2>
+	<p>Inkwell 不发起任何网络请求，没有统计或上报。笔迹、批注和导出的文件都只保存在你的库里。</p>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>7</span></div>
+</section>
+
+<!-- ================= 8. Settings, install, status ================= -->
+<section class="page">
+	<h1 class="sec"><span class="n">07</span>设置、安装与验证状态</h1>
+	<h2 style="margin-top:0">设置一览</h2>
+	<table class="compact">
+		<tr><th style="width:46mm">设置</th><th>作用</th></tr>
+		<tr><td>语言</td><td>自动（跟随 Obsidian）、简体中文或英文。</td></tr>
+		<tr><td>新画布的保存位置</td><td>Inkwell 文件夹，或跟随附件位置。</td></tr>
+		<tr><td>PDF 笔迹的保存位置</td><td>Inkwell/PDF 文件夹，或跟随附件位置；切换时自动移动已有文件。</td></tr>
+		<tr><td>新批注笔记的位置</td><td>PDF 旁边，或 Obsidian 的新笔记默认位置。</td></tr>
+		<tr><td>Inkwell 文件夹</td><td>画布与 PDF 笔迹在“文件夹”模式下的存放位置。</td></tr>
+		<tr><td>笔记顶部的铅笔按钮</td><td>在每篇笔记顶部显示插入画布的按钮。</td></tr>
+		<tr><td>触摸输入</td><td>笔书写、手指滚动，或手指也能书写。</td></tr>
+		<tr><td>图形识别</td><td>停笔变规整图形，可关闭。</td></tr>
+		<tr><td>多指轻点</td><td>两指撤销、三指重做，可关闭。</td></tr>
+		<tr><td>笔的粗细、橡皮擦大小、默认高度</td><td>新笔画与新画布的默认值。</td></tr>
+		<tr><td>笔的颜色</td><td>增删和修改笔迹色板，或恢复默认颜色。</td></tr>
+	</table>
+	<h2>安装</h2>
+	<p style="margin-bottom:1mm"><b>用 BRAT（推荐）</b>：安装 BRAT 插件，选 Add beta plugin，填入 <code>xixi61656966/inkwell-notes</code>，再在第三方插件里启用 Inkwell。BRAT 会自动更新。</p>
+	<p><b>手动安装</b>：从 GitHub Release 下载 <code>main.js</code>、<code>manifest.json</code>、<code>styles.css</code>，放入 <code>&lt;你的库&gt;/.obsidian/plugins/inkwell-notes/</code>，在 <b>设置 → 第三方插件</b> 中刷新并启用。安卓平板：把同一个插件文件夹同步到平板上的库中即可。</p>
+	<h2>验证状态（0.1.0）</h2>
+	<table class="compact">
+		<tr><th>项目</th><th style="width:52mm">状态</th></tr>
+		<tr><td style="white-space:normal">单元测试（数据模型、合并、撤销重做、输入、几何、套索、图形、色板、导出、批注笔记等）</td><td>194 项全部通过</td></tr>
+		<tr><td>TypeScript 检查与生产构建</td><td>通过，CI 自动执行</td></tr>
+		<tr><td>桌面版 Obsidian</td><td>作者在用，尚未做完整测试</td></tr>
+		<tr><td>安卓平板：手写笔书写、手指滚动、防误触、手势</td><td>待真机验证</td></tr>
+		<tr><td>电脑与平板之间同步</td><td>待真机验证</td></tr>
+	</table>
+	<h2>许可证与反馈</h2>
+	<p style="font-size:9pt">PolyForm Noncommercial License 1.0.0：可出于任何非商业目的使用、修改和分享，商业用途需另行取得作者授权。导出 PDF 所用的 pdf-lib 及其依赖为 MIT、Zlib、0BSD 许可证。Inkwell 是独立项目，与 Obsidian 官方及其他手写插件无关联。Obsidian 未为 PDF 阅读器提供公开接口，Obsidian 更新后 Inkwell 可能需要相应更新。问题和建议请提交到 github.com/xixi61656966/inkwell-notes 的 Issues。</p>
+	<div class="foot"><span>Inkwell 功能介绍</span><span>8</span></div>
+</section>
+</body>
+</html>

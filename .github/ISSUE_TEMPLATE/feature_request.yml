@@ -1,0 +1,22 @@
+name: Feature request / 功能建议
+description: An idea to make Inkwell better. / 让 Inkwell 更好用的想法。
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 你想做什么？
+      description: Describe the situation, not only the solution. / 请描述使用场景，而不只是解决方案。
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Inkwell help? / Inkwell 可以怎样帮你？
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and pen you use / 你使用的设备和笔
+      placeholder: iPad / Android tablet / Windows with Wacom…

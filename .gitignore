@@ -6,3 +6,6 @@ dist/
 .DS_Store
 data.json
 .claude/
+
+# Local notes for AI assistants (contain machine-specific paths)
+AGENTS.md

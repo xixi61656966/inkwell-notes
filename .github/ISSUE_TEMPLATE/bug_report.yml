@@ -1,0 +1,61 @@
+name: Bug report / 问题反馈
+description: Something does not work as expected. / 某个功能和预期不符。
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! English or Chinese is fine. / 感谢反馈，中英文都可以。
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened? / 发生了什么？
+      description: What did you expect, and what happened instead? / 你期望的结果和实际结果。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 复现步骤
+      placeholder: |
+        1. Open a PDF / 打开一个 PDF
+        2. ...
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where / 发生在哪里
+      options:
+        - Canvas in a note / 笔记里的画布
+        - PDF reader / PDF 阅读器
+        - Annotation note export / 导出为笔记
+        - Settings / 设置
+        - Sync / 同步
+        - Other / 其他
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Obsidian and Inkwell versions / Obsidian 和 Inkwell 版本
+      placeholder: Obsidian 1.15.1, Inkwell 0.1.0
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Platform, device and pen / 系统、设备和所用的笔
+      placeholder: Android 15, Galaxy Tab S9, S Pen / Windows 11, Wacom One
+    validations:
+      required: true
+  - type: input
+    id: sync
+    attributes:
+      label: Sync tool, if any / 同步工具（如果有）
+      placeholder: Syncthing / Obsidian Sync / none
+  - type: textarea
+    id: extra
+    attributes:
+      label: Screenshots, recordings or console errors / 截图、录屏或控制台报错
+      description: On desktop, Ctrl+Shift+I opens the developer console. / 电脑上按 Ctrl+Shift+I 打开开发者控制台。
