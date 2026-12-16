@@ -10,6 +10,8 @@ import {
 	pageInk,
 	parsePdfDoc,
 	pdfInkPath,
+	pdfInkPathIn,
+	attachmentFolderFor,
 	samePdfContent,
 	serializePdfDoc,
 	withPageInk,
@@ -110,5 +112,21 @@ describe("ink file location", () => {
 		expect(p).toMatch(/^Inkwell\/PDF\/Deep Learning-[0-9a-f]{8}\.json$/);
 		expect(pdfInkPath("Inkwell", "a/Weird:name?.PDF")).toMatch(/^Inkwell\/PDF\/Weird_name_-[0-9a-f]{8}\.json$/);
 		expect(pdfInkPath("", "x.pdf")).toMatch(/^PDF\/x-/);
+	});
+
+	it("finds Obsidian's attachment folder for a PDF", () => {
+		expect(attachmentFolderFor("./attachment", "Books/Deep/a.pdf")).toBe("Books/Deep/attachment");
+		expect(attachmentFolderFor("./attachment", "a.pdf")).toBe("attachment");
+		expect(attachmentFolderFor("./", "Books/a.pdf")).toBe("Books");
+		expect(attachmentFolderFor("/", "Books/a.pdf")).toBe("");
+		expect(attachmentFolderFor("", "Books/a.pdf")).toBe("");
+		expect(attachmentFolderFor("Files/Attachments", "Books/a.pdf")).toBe("Files/Attachments");
+	});
+
+	it("names ink files in an attachment folder", () => {
+		expect(pdfInkPathIn("Books/attachment", "Books/Deep Learning.pdf")).toMatch(
+			/^Books\/attachment\/Deep Learning-[0-9a-f]{8}\.inkwell\.json$/,
+		);
+		expect(pdfInkPathIn("", "x.pdf")).toMatch(/^x-[0-9a-f]{8}\.inkwell\.json$/);
 	});
 });

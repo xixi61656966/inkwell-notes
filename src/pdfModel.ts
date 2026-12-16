@@ -200,23 +200,54 @@ export function hashPath(path: string): string {
 	return h.toString(16).padStart(8, "0");
 }
 
+/** A PDF's file name without ".pdf", safe for a file name and at most 60 characters. */
+function inkBaseName(pdfPath: string): string {
+	const file = pdfPath.split("/").pop() ?? pdfPath;
+	return (
+		file
+			.replace(/\.pdf$/i, "")
+			.replace(/[\\/:*?"<>|#^[\]]/g, "_")
+			.trim()
+			.slice(0, 60) || "pdf"
+	);
+}
+
+function cleanFolder(folder: string): string {
+	return folder
+		.replace(/\\/g, "/")
+		.split("/")
+		.filter((p) => p && p !== ".")
+		.join("/");
+}
+
 /**
  * Where the ink for `pdfPath` is stored: "<folder>/PDF/<name>-<hash>.json".
  * The readable name helps people find it; the hash keeps same-named PDFs apart.
  */
 export function pdfInkPath(folder: string, pdfPath: string): string {
-	const file = pdfPath.split("/").pop() ?? pdfPath;
-	const base =
-		file
-			.replace(/\.pdf$/i, "")
-			.replace(/[\\/:*?"<>|#^[\]]/g, "_")
-			.trim()
-			.slice(0, 60) || "pdf";
-	const cleanFolder = folder
-		.replace(/\\/g, "/")
-		.split("/")
-		.filter((p) => p && p !== ".")
-		.join("/");
-	const dir = cleanFolder ? `${cleanFolder}/PDF` : "PDF";
-	return `${dir}/${base}-${hashPath(pdfPath)}.json`;
+	const clean = cleanFolder(folder);
+	const dir = clean ? `${clean}/PDF` : "PDF";
+	return `${dir}/${inkBaseName(pdfPath)}-${hashPath(pdfPath)}.json`;
+}
+
+/** The ink file for `pdfPath` inside `dir` (an attachment folder): "<name>-<hash>.inkwell.json". */
+export function pdfInkPathIn(dir: string, pdfPath: string): string {
+	const clean = cleanFolder(dir);
+	const name = `${inkBaseName(pdfPath)}-${hashPath(pdfPath)}.inkwell.json`;
+	return clean ? `${clean}/${name}` : name;
+}
+
+/**
+ * The folder Obsidian puts attachments of `sourcePath` in, from its
+ * "Default location for new attachments" setting (`attachmentFolderPath`):
+ * "/" or "" is the vault root, "./" the file's own folder, "./sub" a subfolder
+ * next to the file, anything else that folder.
+ */
+export function attachmentFolderFor(setting: string, sourcePath: string): string {
+	const parent = sourcePath.includes("/") ? sourcePath.slice(0, sourcePath.lastIndexOf("/")) : "";
+	const s = setting.trim();
+	if (s === "" || s === "/") return "";
+	if (s === "." || s === "./") return parent;
+	if (s.startsWith("./")) return cleanFolder(parent ? `${parent}/${s.slice(2)}` : s.slice(2));
+	return cleanFolder(s);
 }

@@ -80,7 +80,7 @@ Inkwell relies on the page structure of Obsidian's PDF reader, which has no publ
 
 You can embed the same canvas in more than one note. Every copy stays in sync.
 
-By default new canvas files go to the `Inkwell` folder. In settings, **Where new canvases are saved → Same as attachments** puts them where Obsidian puts the note's attachments instead (for example an `attachments` folder next to the note). PDF ink always stays in `Inkwell/PDF/`.
+By default new canvas files go to the `Inkwell` folder. In settings, **Where new canvases are saved → Same as attachments** puts them where Obsidian puts the note's attachments instead (for example an `attachments` folder next to the note). PDF ink goes to `Inkwell/PDF/` by default; **Where PDF ink is saved → Same as attachments** keeps it in the PDF's attachment folder instead (for example an `attachment` folder beside it), and moves existing ink files there.
 
 ## Installation
 
@@ -155,3 +155,12 @@ To release, run `npm version patch` (this updates `manifest.json` and `versions.
 The release bundles pdf-lib and its dependencies (MIT, Zlib, 0BSD) for PDF export; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Inkwell is an independent project and is not affiliated with Obsidian or with other handwriting plugins.
+
+## Moving from Unified Handwriting
+
+If you used the Unified Handwriting plugin, **Settings → Inkwell → Import from Unified Handwriting** (or the command of the same name) brings its PDF ink and text highlights, with their notes and side notes, into Inkwell.
+
+- Its files are only read, never changed or deleted.
+- Sync conflict copies (`.conflict-…json`) hold older versions and are skipped.
+- Everything is merged with what Inkwell already has; importing again adds nothing twice.
+- Placed objects (text boxes, shapes, images) are not imported yet.

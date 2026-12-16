@@ -24,7 +24,6 @@ import {
 	createPdfDoc,
 	mergePdfDocs,
 	pageInk,
-	pdfInkPath,
 	PdfInkDoc,
 	removeBlankPage,
 	samePdfContent,
@@ -44,6 +43,8 @@ export interface AnnotatorHost {
 	app: App;
 	settings: InkwellSettings;
 	pdfStore: InkStore<PdfInkDoc>;
+	/** Where the ink file of the PDF at `pdfPath` belongs, per the settings. */
+	inkPathFor(pdfPath: string): string;
 	saveSettings(): Promise<void>;
 	attachView(view: { path: string; onExternalChange(): Promise<void> }): void;
 	detachView(view: { path: string; onExternalChange(): Promise<void> }): void;
@@ -127,7 +128,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		public file: TFile,
 	) {
 		super();
-		this.path = pdfInkPath(host.settings.folder, file.path);
+		this.path = host.inkPathFor(file.path);
 		this.doc = createPdfDoc(file.path);
 		this.router = new InputRouter(host.settings.inputMode);
 		this.margins = host.settings.marginPdfs.includes(file.path);
@@ -1481,8 +1482,25 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		if (this.dirty) await this.save();
 		this.host.detachView(this);
 		this.file = file;
-		this.path = pdfInkPath(this.host.settings.folder, file.path);
+		this.path = this.host.inkPathFor(file.path);
 		this.doc = { ...this.doc, pdf: file.path };
+		this.host.attachView(this);
+	}
+
+	get pdfPath(): string {
+		return this.file.path;
+	}
+
+	/** Writes any unsaved ink now (before ink files are moved). */
+	async flush(): Promise<void> {
+		if (this.dirty) await this.save();
+	}
+
+	/** The ink file was moved (the storage location setting changed). */
+	setInkPath(path: string): void {
+		if (path === this.path) return;
+		this.host.detachView(this);
+		this.path = path;
 		this.host.attachView(this);
 	}
 }

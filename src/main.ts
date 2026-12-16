@@ -28,12 +28,20 @@ import { InkCanvasView } from "./InkCanvasView";
 import { attachmentPath } from "./exportFiles";
 import { createDoc, InkDoc } from "./model";
 import { PdfAnnotator } from "./PdfAnnotator";
-import { parsePdfDoc, pdfInkPath, PdfInkDoc, serializePdfDoc } from "./pdfModel";
+import {
+	attachmentFolderFor,
+	parsePdfDoc,
+	pdfInkPath,
+	pdfInkPathIn,
+	PdfInkDoc,
+	serializePdfDoc,
+} from "./pdfModel";
 import { LEGACY_PDF_VIEW_TYPE, LegacyPdfView } from "./LegacyPdfView";
 import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings";
 import { canvasCodec, ensureParentFolder, InkStore, pdfCodec } from "./store";
 import { isImagePath } from "./objects";
 import { configureImages, forgetImage } from "./ui/objectRender";
+import { LegacyImportModal } from "./ui/LegacyImport";
 
 const ICON = "pencil";
 
@@ -140,6 +148,11 @@ export default class InkwellPlugin extends Plugin {
 				if (!checking) this.togglePdfTools(annotator);
 				return true;
 			},
+		});
+		this.addCommand({
+			id: "import-unified-handwriting",
+			name: t("legacyCommand"),
+			callback: () => this.openLegacyImport(),
 		});
 
 		this.registerEvent(
@@ -297,8 +310,8 @@ export default class InkwellPlugin extends Plugin {
 			this.settings.marginPdfs[i] = file.path;
 			void this.saveSettings();
 		}
-		const from = pdfInkPath(this.settings.folder, oldPath);
-		const to = pdfInkPath(this.settings.folder, file.path);
+		const from = this.inkPathFor(oldPath);
+		const to = this.inkPathFor(file.path);
 		const ink = this.app.vault.getAbstractFileByPath(from);
 		if (ink instanceof TFile && from !== to && !this.app.vault.getAbstractFileByPath(to)) {
 			try {
@@ -389,6 +402,61 @@ export default class InkwellPlugin extends Plugin {
 		this.settings = sanitizeSettings(await this.loadData());
 		this.applyLanguage();
 	}
+
+	/** Imports PDF ink and highlights from the earlier Unified Handwriting plugin (its files are only read). */
+	openLegacyImport = (): void => {
+		new LegacyImportModal(this.app, (pdf) => this.inkPathFor(pdf), this.pdfStore).open();
+	};
+
+	/** Where the ink file of the PDF at `pdfPath` belongs: Inkwell's folder, or the PDF's attachment folder. */
+	inkPathFor(pdfPath: string): string {
+		if (this.settings.pdfLocation === "attachments") {
+			// Obsidian's "Default location for new attachments" (not in the typed API).
+			const vault = this.app.vault as unknown as { getConfig?: (key: string) => unknown };
+			const setting = vault.getConfig?.("attachmentFolderPath");
+			const dir = attachmentFolderFor(typeof setting === "string" ? setting : "/", pdfPath);
+			return normalizePath(pdfInkPathIn(dir, pdfPath));
+		}
+		return normalizePath(pdfInkPath(this.settings.folder, pdfPath));
+	}
+
+	/**
+	 * Moves every PDF ink file to where the settings now say it belongs. A file
+	 * already at the target is merged with, never overwritten.
+	 */
+	relocatePdfInk = async (): Promise<void> => {
+		for (const a of this.annotators.values()) await a.flush();
+		let moved = 0;
+		const failed: string[] = [];
+		for (const f of this.app.vault.getFiles()) {
+			if (f.extension !== "json") continue;
+			const text = await this.app.vault.cachedRead(f);
+			if (!text.includes('"inkwell-pdf"')) continue;
+			let doc: PdfInkDoc;
+			try {
+				doc = parsePdfDoc(text);
+			} catch {
+				continue; // not ours, or unreadable: leave it
+			}
+			const target = this.inkPathFor(doc.pdf);
+			if (target === f.path) continue;
+			try {
+				if (this.app.vault.getAbstractFileByPath(target) instanceof TFile) {
+					await this.pdfStore.save(target, doc);
+					await this.app.fileManager.trashFile(f);
+				} else {
+					await ensureParentFolder(this.app, target);
+					await this.app.vault.rename(f, target);
+				}
+				moved++;
+			} catch (e) {
+				failed.push(`${f.path}: ${(e as Error).message}`);
+			}
+		}
+		for (const a of this.annotators.values()) a.setInkPath(this.inkPathFor(a.pdfPath));
+		new Notice(t("pdfInkMoved", { n: moved }));
+		for (const f of failed) new Notice(t("pdfInkMoveFailed", { reason: f }));
+	};
 
 	async saveSettings(): Promise<void> {
 		await this.saveData(this.settings);

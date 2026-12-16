@@ -80,7 +80,7 @@ Obsidian 没有为 PDF 阅读器提供公开的插件接口，Inkwell 依赖的�
 
 同一个画布可以嵌入到多篇笔记里，各处的内容始终保持一致。
 
-新画布文件默认保存在 `Inkwell` 文件夹。在设置里把**新画布的保存位置**改成**跟随附件位置**后，会改为保存到 Obsidian 存放这篇笔记附件的地方（比如笔记旁边的 `attachments` 文件夹）。PDF 的笔迹始终保存在 `Inkwell/PDF/`。
+新画布文件默认保存在 `Inkwell` 文件夹。在设置里把**新画布的保存位置**改成**跟随附件位置**后，会改为保存到 Obsidian 存放这篇笔记附件的地方（比如笔记旁边的 `attachments` 文件夹）。PDF 的笔迹默认保存在 `Inkwell/PDF/`；把**PDF 笔迹的保存位置**改成**跟随附件位置**后，会保存到 PDF 旁边的附件文件夹（例如同级的 `attachment`），已有的笔迹文件会自动移过去。
 
 ## 安装
 
@@ -155,3 +155,12 @@ npm run install-to -- "D:\Path\To\Vault"   # 把三个文件复制到库里测�
 为了导出 PDF，发布文件里打包了 pdf-lib 及其依赖（MIT、Zlib、0BSD 许可证），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 Inkwell 是独立项目，与 Obsidian 官方以及其他手写插件均无关联。
+
+## 从 Unified Handwriting 迁移
+
+如果你以前用过 Unified Handwriting 插件，可以在 **设置 → Inkwell → 从 Unified Handwriting 导入**（或命令面板里的同名命令）把它在 PDF 上的手写笔迹和高亮批注（连同笔记、旁注）导入 Inkwell。
+
+- 旧插件的文件只读取，不会被改动或删除。
+- 同步冲突副本（`.conflict-…json`）是旧版本，会被跳过。
+- 内容会和 Inkwell 里已有的批注合并；重复导入不会出现重复内容。
+- 文字框、图形、图片这类放置的对象暂不导入。

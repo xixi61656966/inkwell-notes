@@ -26,6 +26,8 @@ export interface InkwellSettings {
 	folder: string;
 	/** Where new canvas files go: Inkwell's folder, or Obsidian's attachment location for the note. */
 	canvasLocation: "folder" | "attachments";
+	/** Where PDF ink files go: Inkwell's folder (under PDF/), or the PDF's attachment folder. */
+	pdfLocation: "folder" | "attachments";
 	inputMode: InputMode;
 	/** Height of new canvases in logical units (canvas width is always 1000). */
 	defaultHeight: number;
@@ -70,6 +72,7 @@ export const DEFAULT_SETTINGS: InkwellSettings = {
 	language: "auto",
 	folder: "Inkwell",
 	canvasLocation: "folder",
+	pdfLocation: "folder",
 	inputMode: "pen-only",
 	defaultHeight: 1000,
 	penWidth: 3,
@@ -104,6 +107,7 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 	if (s.canvasLocation !== "folder" && s.canvasLocation !== "attachments") {
 		s.canvasLocation = DEFAULT_SETTINGS.canvasLocation;
 	}
+	if (s.pdfLocation !== "folder" && s.pdfLocation !== "attachments") s.pdfLocation = DEFAULT_SETTINGS.pdfLocation;
 	if (s.inputMode !== "pen-only" && s.inputMode !== "all") s.inputMode = DEFAULT_SETTINGS.inputMode;
 	if (typeof s.defaultHeight !== "number" || !Number.isFinite(s.defaultHeight)) {
 		s.defaultHeight = DEFAULT_SETTINGS.defaultHeight;
@@ -147,6 +151,10 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 export interface SettingsHost {
 	settings: InkwellSettings;
 	saveSettings(): Promise<void>;
+	/** Opens the import from the earlier Unified Handwriting plugin. */
+	openLegacyImport?: () => void;
+	/** Moves existing PDF ink files to where the settings now say they belong. */
+	relocatePdfInk?: () => Promise<void>;
 }
 
 export class InkwellSettingTab extends PluginSettingTab {
@@ -189,6 +197,22 @@ export class InkwellSettingTab extends PluginSettingTab {
 					.onChange(async (value) => {
 						s.canvasLocation = value === "attachments" ? "attachments" : "folder";
 						await this.host.saveSettings();
+					}),
+			);
+
+		new Setting(containerEl)
+			.setName(t("setPdfLocation"))
+			.setDesc(t("setPdfLocationDesc"))
+			.addDropdown((dd) =>
+				dd
+					.addOption("folder", t("pdfLocationFolder"))
+					.addOption("attachments", t("pdfLocationAttachments"))
+					.setValue(s.pdfLocation)
+					.onChange(async (value) => {
+						s.pdfLocation = value === "attachments" ? "attachments" : "folder";
+						await this.host.saveSettings();
+						// Existing ink files follow, so every PDF keeps its annotations.
+						await this.host.relocatePdfInk?.();
 					}),
 			);
 
@@ -250,6 +274,14 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		this.displayPalette(containerEl);
+
+		const openImport = this.host.openLegacyImport;
+		if (openImport) {
+			new Setting(containerEl)
+				.setName(t("setLegacy"))
+				.setDesc(t("setLegacyDesc"))
+				.addButton((b) => b.setButtonText(t("legacyImport")).onClick(() => openImport()));
+		}
 
 		new Setting(containerEl)
 			.setName(t("setPenWidth"))
