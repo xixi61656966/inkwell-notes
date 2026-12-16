@@ -36,7 +36,7 @@ Text boxes, images and ink are moved, erased, undone, synced and exported the sa
 
 - **PDF annotation, right in Obsidian's PDF reader**: write and mark text on any PDF in your vault. The PDF itself is never changed; ink is saved in `Inkwell/PDF/<name>-<id>.json` and follows the PDF when you rename or move it inside Obsidian.
 
-Planned: stickers, importing placed objects (text boxes, shapes, images) from Unified Handwriting, PDF notes as real PDF annotations.
+Planned: stickers, PDF notes as real PDF annotations.
 
 ## PDF annotation
 
@@ -156,12 +156,3 @@ To release, run `npm version patch` (this updates `manifest.json` and `versions.
 The release bundles pdf-lib and its dependencies (MIT, Zlib, 0BSD) for PDF export; see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Inkwell is an independent project and is not affiliated with Obsidian or with other handwriting plugins.
-
-## Moving from Unified Handwriting
-
-If you used the Unified Handwriting plugin, **Settings → Inkwell → Import from Unified Handwriting** (or the command of the same name) brings its PDF ink and text highlights, with their notes and side notes, into Inkwell.
-
-- Its files are only read, never changed or deleted.
-- Sync conflict copies (`.conflict-…json`) hold older versions and are skipped.
-- Everything is merged with what Inkwell already has; importing again adds nothing twice.
-- Placed objects (text boxes, shapes, images) are not imported yet.

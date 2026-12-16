@@ -36,7 +36,7 @@ Inkwell 让你在 [Obsidian](https://obsidian.md) 的 Markdown 笔记里插入�
 
 - **直接在 Obsidian 自带的 PDF 阅读器里批注**：可以在库里任何 PDF 上书写、标记文字。原 PDF 不会被修改，笔迹保存在 `Inkwell/PDF/<文件名>-<编号>.json` 里；在 Obsidian 里给 PDF 改名或移动时，笔迹文件会跟着走。
 
-后续计划：贴纸、从 Unified Handwriting 导入文字框、图形和图片等放置的对象、把 PDF 批注笔记导出成真正的 PDF 批注。
+后续计划：贴纸、把 PDF 批注笔记导出成真正的 PDF 批注。
 
 ## PDF 批注
 
@@ -156,12 +156,3 @@ npm run install-to -- "D:\Path\To\Vault"   # 把三个文件复制到库里测�
 为了导出 PDF，发布文件里打包了 pdf-lib 及其依赖（MIT、Zlib、0BSD 许可证），详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 Inkwell 是独立项目，与 Obsidian 官方以及其他手写插件均无关联。
-
-## 从 Unified Handwriting 迁移
-
-如果你以前用过 Unified Handwriting 插件，可以在 **设置 → Inkwell → 从 Unified Handwriting 导入**（或命令面板里的同名命令）把它在 PDF 上的手写笔迹和高亮批注（连同笔记、旁注）导入 Inkwell。
-
-- 旧插件的文件只读取，不会被改动或删除。
-- 同步冲突副本（`.conflict-…json`）是旧版本，会被跳过。
-- 内容会和 Inkwell 里已有的批注合并；重复导入不会出现重复内容。
-- 文字框、图形、图片这类放置的对象暂不导入。

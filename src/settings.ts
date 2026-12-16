@@ -157,8 +157,6 @@ export function sanitizeSettings(raw: unknown): InkwellSettings {
 export interface SettingsHost {
 	settings: InkwellSettings;
 	saveSettings(): Promise<void>;
-	/** Opens the import from the earlier Unified Handwriting plugin. */
-	openLegacyImport?: () => void;
 	/** Moves existing PDF ink files to where the settings now say they belong. */
 	relocatePdfInk?: () => Promise<void>;
 }
@@ -294,14 +292,6 @@ export class InkwellSettingTab extends PluginSettingTab {
 			);
 
 		this.displayPalette(containerEl);
-
-		const openImport = this.host.openLegacyImport;
-		if (openImport) {
-			new Setting(containerEl)
-				.setName(t("setLegacy"))
-				.setDesc(t("setLegacyDesc"))
-				.addButton((b) => b.setButtonText(t("legacyImport")).onClick(() => openImport()));
-		}
 
 		new Setting(containerEl)
 			.setName(t("setPenWidth"))

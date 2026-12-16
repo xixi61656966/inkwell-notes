@@ -41,7 +41,6 @@ import { InkwellSettings, InkwellSettingTab, sanitizeSettings } from "./settings
 import { canvasCodec, ensureParentFolder, InkStore, pdfCodec } from "./store";
 import { isImagePath } from "./objects";
 import { configureImages, forgetImage } from "./ui/objectRender";
-import { LegacyImportModal } from "./ui/LegacyImport";
 import { showNote, showPdf, writeAnnotationNote } from "./annotationExport";
 import { createPdfDoc } from "./pdfModel";
 
@@ -183,11 +182,6 @@ export default class InkwellPlugin extends Plugin {
 				const n = parseInt(meta, 16);
 				callout.style.setProperty("--callout-color", `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
 			});
-		});
-		this.addCommand({
-			id: "import-unified-handwriting",
-			name: t("legacyCommand"),
-			callback: () => this.openLegacyImport(),
 		});
 
 		this.registerEvent(
@@ -484,11 +478,6 @@ export default class InkwellPlugin extends Plugin {
 		this.settings = sanitizeSettings(await this.loadData());
 		this.applyLanguage();
 	}
-
-	/** Imports PDF ink and highlights from the earlier Unified Handwriting plugin (its files are only read). */
-	openLegacyImport = (): void => {
-		new LegacyImportModal(this.app, (pdf) => this.inkPathFor(pdf), this.pdfStore).open();
-	};
 
 	/** Where the ink file of the PDF at `pdfPath` belongs: Inkwell's folder, or the PDF's attachment folder. */
 	inkPathFor(pdfPath: string): string {
