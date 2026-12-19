@@ -39,7 +39,7 @@ body:
     id: versions
     attributes:
       label: Obsidian and Inkwell versions / Obsidian 和 Inkwell 版本
-      placeholder: Obsidian 1.15.1, Inkwell 0.1.0
+      placeholder: Obsidian 1.15.1, Inkwell 0.2.0
     validations:
       required: true
   - type: input

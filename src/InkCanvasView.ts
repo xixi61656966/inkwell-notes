@@ -37,6 +37,17 @@ export interface CanvasHost {
 const SAVE_DELAY_MS = 800;
 const EXTEND_BY = 300;
 const MAX_ZOOM = 4;
+/** Space (CSS px) between the top of the note's visible area and a pinned toolbar. */
+const PIN_GAP = 6;
+
+/** The nearest ancestor that scrolls vertically (the note's scroller), or null for the window. */
+function scrollParent(el: HTMLElement): HTMLElement | null {
+	for (let p = el.parentElement; p; p = p.parentElement) {
+		const oy = getComputedStyle(p).overflowY;
+		if (oy === "auto" || oy === "scroll" || oy === "overlay") return p;
+	}
+	return null;
+}
 
 /** One handwriting canvas rendered inside a Markdown code block. */
 export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
@@ -76,9 +87,19 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		this.buildDom();
 		this.host.attachView(this);
 		void this.initialLoad();
+		// Keep the toolbar at the top of the note while the canvas is on screen.
+		const doc = this.rootEl.ownerDocument;
+		this.registerDomEvent(doc, "scroll", () => this.schedulePin(), { capture: true, passive: true });
+		this.registerDomEvent(doc.defaultView ?? window, "resize", () => this.schedulePin());
+		const resize = new ResizeObserver(() => this.schedulePin());
+		resize.observe(this.rootEl);
+		this.register(() => resize.disconnect());
+		this.schedulePin();
 	}
 
 	onunload(): void {
+		if (this.pinFrame !== null) (this.rootEl.ownerDocument.defaultView ?? window).cancelAnimationFrame(this.pinFrame);
+		this.pinFrame = null;
 		this.host.detachView(this);
 		if (this.saveTimer !== null) window.clearTimeout(this.saveTimer);
 		this.saveTimer = null;
@@ -445,7 +466,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 			this.closePaperPicker();
 			return;
 		}
-		const el = this.rootEl.createDiv({ cls: "inkwell-paper-picker", attr: { role: "dialog", "aria-label": t("paper") } });
+		const el = this.rootEl.createDiv({ cls: "inkwell-paper-picker", attr: { role: "dialog" } });
 		this.paperPicker = { el, anchor };
 		this.renderPaperPicker(el);
 		// Above the footer, aligned to the right edge.
@@ -738,6 +759,43 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		else this.enterFullscreen();
 	}
 
+	// ----- Toolbar pinned to the top of the note -----
+
+	private pinFrame: number | null = null;
+	/** The note's scroller, found once (and again if the canvas moved out of it). */
+	private scrollerEl: HTMLElement | null = null;
+
+	private schedulePin(): void {
+		if (this.pinFrame !== null) return;
+		const win = this.rootEl.ownerDocument.defaultView ?? window;
+		this.pinFrame = win.requestAnimationFrame(() => {
+			this.pinFrame = null;
+			this.pinToolbar();
+		});
+	}
+
+	/**
+	 * When the top of the canvas has scrolled above the note's visible area
+	 * but the canvas is still on screen, moves the toolbar down to the top of
+	 * that area (never below the canvas's drawing surface).
+	 */
+	private pinToolbar(): void {
+		const row = this.toolbar.rowEl;
+		if (this.placeholder || !this.rootEl.isConnected) {
+			row.style.removeProperty("transform");
+			return;
+		}
+		if (!this.scrollerEl?.contains(this.rootEl)) this.scrollerEl = scrollParent(this.rootEl);
+		const scroller = this.scrollerEl;
+		const viewTop = scroller ? scroller.getBoundingClientRect().top : 0;
+		const root = this.rootEl.getBoundingClientRect();
+		const surfaceBottom = this.surfaceEl.offsetTop + this.surfaceEl.offsetHeight;
+		const shift = Math.max(0, Math.min(viewTop + PIN_GAP - root.top, surfaceBottom - row.offsetHeight));
+		if (shift > 0) row.style.transform = `translateY(${Math.round(shift)}px)`;
+		else row.style.removeProperty("transform");
+		row.toggleClass("is-pinned", shift > 0);
+	}
+
 	/** Moves the canvas to the top of the page, covering the whole window. */
 	private enterFullscreen(): void {
 		if (this.placeholder) return;
@@ -749,6 +807,7 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		this.placeholder = placeholder;
 		this.rootEl.addClass("is-fullscreen");
 		this.toolbar.setButton("fullscreen", "minimize-2", t("exitFullscreen"));
+		this.pinToolbar();
 	}
 
 	private exitFullscreen(): void {
@@ -757,5 +816,6 @@ export class InkCanvasView extends MarkdownRenderChild implements InkLayerHost {
 		this.placeholder.replaceWith(this.rootEl);
 		this.placeholder = null;
 		this.toolbar.setButton("fullscreen", "maximize-2", t("fullscreen"));
+		this.schedulePin();
 	}
 }

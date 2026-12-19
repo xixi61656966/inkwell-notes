@@ -5,7 +5,8 @@
  * PDF.js `getTextContent()` gives runs of text with a transform; we turn them
  * into boxes in page points (origin top-left, y down) and select by caret
  * positions between two points. Character positions inside a run are
- * approximated by dividing its width evenly. Pure module, unit tested.
+ * estimated from typical letter widths, fitted to the run's real width.
+ * Pure module, unit tested.
  */
 
 /** One run of text in page points (origin top-left, y down). */
@@ -82,6 +83,29 @@ export function textBoxes(items: readonly RawTextItem[], viewportTransform: read
 	return boxes;
 }
 
+/** Typical width of a character relative to a full-width (CJK) one. */
+function charWidth(ch: string): number {
+	if (ch.charCodeAt(0) >= 0x2e80) return 1;
+	if (/[\sijl.,:;'!|]/.test(ch)) return 0.27;
+	if (/[ftrI()[\]{}\-"/\\]/.test(ch)) return 0.36;
+	if (/[mM]/.test(ch)) return 0.85;
+	if (/[wW@%]/.test(ch)) return 0.76;
+	if (/[A-Z&+=<>]/.test(ch)) return 0.66;
+	return 0.51;
+}
+
+/** Distance from the run's left edge to before character `index`. */
+function offsetIn(box: TextBox, index: number): number {
+	let before = 0;
+	let all = 0;
+	for (let i = 0; i < box.str.length; i++) {
+		const w = charWidth(box.str[i]);
+		if (i < index) before += w;
+		all += w;
+	}
+	return all > 0 ? (box.w * before) / all : 0;
+}
+
 /** The caret nearest to (px, py): same line first, then horizontal position. */
 export function caretAt(boxes: readonly TextBox[], px: number, py: number): Caret | null {
 	let best: Caret | null = null;
@@ -94,9 +118,18 @@ export function caretAt(boxes: readonly TextBox[], px: number, py: number): Care
 		const score = dy * 8 + dx;
 		if (score < bestScore) {
 			bestScore = score;
-			const per = b.w / b.str.length;
-			const index = Math.round((px - b.x) / per);
-			best = { item: i, index: Math.max(0, Math.min(b.str.length, index)) };
+			best = { item: i, index: 0 };
+		}
+	}
+	if (best) {
+		const b = boxes[best.item];
+		let nearest = Infinity;
+		for (let i = 0; i <= b.str.length; i++) {
+			const d = Math.abs(b.x + offsetIn(b, i) - px);
+			if (d < nearest) {
+				nearest = d;
+				best.index = i;
+			}
 		}
 	}
 	return best;
@@ -123,8 +156,8 @@ export function selectBetween(boxes: readonly TextBox[], a: Caret, b: Caret): Te
 		const s = i === start.item ? start.index : 0;
 		const e = i === end.item ? end.index : len;
 		if (e > s) {
-			const per = box.w / len;
-			addRect(rects, box.x + per * s, box.y, per * (e - s), box.h);
+			const from = offsetIn(box, s);
+			addRect(rects, box.x + from, box.y, offsetIn(box, e) - from, box.h);
 			text += box.str.slice(s, e);
 		}
 		if (i < end.item) {

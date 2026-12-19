@@ -106,6 +106,19 @@ export function markSpan(s: Stroke): { top: number; bottom: number } | null {
 	return { top, bottom };
 }
 
+/** Horizontal middle (logical units) of a mark's rectangles; null for strokes that are not marks. */
+export function markCenterX(s: Stroke): number | null {
+	const r = s.rects;
+	if (!r || r.length < 4) return null;
+	let left = Infinity;
+	let right = -Infinity;
+	for (let i = 0; i + 3 < r.length; i += 4) {
+		left = Math.min(left, r[i]);
+		right = Math.max(right, r[i] + r[i + 2]);
+	}
+	return (left + right) / 2;
+}
+
 /**
  * Lanes for tabs at the page side: tabs whose vertical spans overlap (marks on
  * the same lines) go side by side. Returns a lane index (0 = at the page) per span.
@@ -131,7 +144,7 @@ export const SIDE_CARD_MAX_WIDTH = 280;
  * Rough height (CSS px) of a mark's side card at `width`: wide (CJK)
  * characters count about 13 px, others about 7 px; lines are 18 px.
  * Used to tell whether a card would be too long to show beside the page.
- * Mirrors the card's CSS: 10 px padding and a 1 px border around, 8 px gaps,
+ * Mirrors the card's CSS: 11 px padding above and below, 8 px gaps,
  * an 18 px header, the quote (at most 4 lines, padded and with an icon), and
  * a 16 px label above each note.
  */

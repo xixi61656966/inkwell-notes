@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { estimateCardHeight, excerpt, filterMarks, hasNote, listMarks, markSpan, markStyleOf, tabLanes } from "../src/marks";
+import {
+	estimateCardHeight,
+	excerpt,
+	filterMarks,
+	hasNote,
+	listMarks,
+	markCenterX,
+	markSpan,
+	markStyleOf,
+	tabLanes,
+} from "../src/marks";
 import { MarkStyle, Stroke } from "../src/model";
 import { createPdfDoc, withPageInk } from "../src/pdfModel";
 
@@ -82,6 +92,13 @@ describe("side cards", () => {
 		// A quote shows at most 4 lines, however long it is.
 		const quoted = mark("q", 0, { text: "很长的原文".repeat(40), note: "n" });
 		expect(estimateCardHeight(quoted, 120)).toBeLessThan(200);
+	});
+});
+describe("mark center", () => {
+	it("is the middle of all of a mark's rectangles", () => {
+		expect(markCenterX(mark("a", 0))).toBe(35);
+		expect(markCenterX(mark("b", 0, { rects: [100, 0, 50, 10, 20, 12, 30, 10] }))).toBe(85);
+		expect(markCenterX(ink)).toBeNull();
 	});
 });
 describe("tab lanes", () => {

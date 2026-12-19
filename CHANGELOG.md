@@ -2,6 +2,21 @@
 
 All notable changes to Inkwell are listed here. Versions follow the plugin's `manifest.json`.
 
+## 0.2.0 — 2026-12-19
+
+- New look for everything that floats: the toolbar is split into capsules by purpose (tools, color and size, undo, pages, reading aids); panels, popovers and cards share one borderless surface, one set of corner sizes and one shadow in light and dark themes; a chosen tool or option shows as a neutral tile, so the only strong colors on screen are your ink's.
+- The annotation list shows each mark's own style and color next to its text, with the page at the end of the row. The mark editor is shorter. Clip windows show their buttons only while you point at them.
+- Clip windows: drag across a region of a PDF page to open it in a floating window; move, zoom (sharp redraw) and open as many as you like, e.g. to keep a patent's drawing next to its description. Windows can be made see-through, and popped out into separate windows that can go on another screen (desktop).
+- PDF side cards go in the margin nearer the mark (left or right), not always on the right.
+- The mark editor opens in the margin beside the page instead of over the text, narrowing to fit when needed. Drag its header to move it; it reopens there (per device). Double-click the header to go back to the margin.
+- The annotation list and the search panel can be dragged by their header and resized by their corner, and reopen where you left them.
+- Search the text of a PDF: a magnifier button (and a command) opens a search panel with results and their context, grouped under the PDF's chapters (outline) and with a scrollable page preview on hover; matches are highlighted on the pages, Enter / Shift+Enter step through them. Matching ignores case, full-width forms and line breaks.
+- Fixed: annotations could stay invisible on a PDF's first pages until it was reopened.
+- Fixed: annotation callouts in exported notes take the mark's color again in current Obsidian versions. New notes no longer repeat their file name as a heading.
+- Highlights made with the text tool fit Latin letters more closely.
+- Ink that arrives from another device for a PDF that is open, and had none yet, now appears right away.
+- The canvas toolbar now reliably stays at the top of the note while the canvas is on screen.
+
 ## 0.1.0 — 2026-12-15
 
 First public preview.

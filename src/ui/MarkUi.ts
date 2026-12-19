@@ -38,7 +38,7 @@ export class MarkEditor {
 		private compact: boolean,
 	) {
 		this.mark = mark;
-		this.el = parent.createDiv({ cls: "inkwell-mark-editor", attr: { role: "dialog", "aria-label": t("editMark") } });
+		this.el = parent.createDiv({ cls: "inkwell-mark-editor", attr: { role: "dialog" } });
 		this.render();
 	}
 
@@ -50,18 +50,6 @@ export class MarkEditor {
 	update(mark: Stroke): void {
 		this.mark = mark;
 		this.render();
-	}
-
-	/** Places the editor near a point (in coordinates of the parent), kept inside it. */
-	placeAt(x: number, y: number): void {
-		const parent = this.el.parentElement;
-		if (!parent) return;
-		const pw = parent.clientWidth;
-		const ph = parent.clientHeight;
-		const w = this.el.offsetWidth;
-		const h = this.el.offsetHeight;
-		this.el.style.left = `${Math.max(8, Math.min(x, pw - w - 8))}px`;
-		this.el.style.top = `${Math.max(8, Math.min(y, ph - h - 8))}px`;
 	}
 
 	/** Sends any typed text that is still waiting to be applied. */
@@ -92,7 +80,7 @@ export class MarkEditor {
 		this.el.style.setProperty("--inkwell-swatch", this.mark.color);
 
 		// Header: the mark's color, what this is, and where.
-		const head = this.el.createDiv({ cls: "inkwell-mark-head" });
+		const head = this.el.createDiv({ cls: "inkwell-mark-head", attr: { title: t("dragPanelHint") } });
 		head.createSpan({ cls: "inkwell-mark-head-dot" });
 		head.createSpan({ cls: "inkwell-mark-head-title", text: t("editMark") });
 		head.createSpan({ cls: "inkwell-mark-head-page", text: t("pageN", { page: this.page }) });
@@ -136,19 +124,17 @@ export class MarkEditor {
 		chrome.empty();
 		this.el.style.setProperty("--inkwell-swatch", this.mark.color);
 		const current = markStyleOf(this.mark);
-		chrome.createDiv({ cls: "inkwell-mark-section-label", text: t("markStyle") });
 		const styles = chrome.createDiv({ cls: "inkwell-mark-row inkwell-mark-styles" });
 		for (const style of MARK_STYLES) {
 			const b = styles.createEl("button", {
 				cls: "inkwell-style-option",
-				attr: { "aria-label": markStyleLabel(style), title: markStyleLabel(style) },
+				attr: { "aria-label": markStyleLabel(style) },
 			});
 			b.toggleClass("is-active", style === current);
 			const glyph = b.createSpan({ cls: `inkwell-style-glyph is-${style}`, text: "Ab" });
 			glyph.style.setProperty("--inkwell-swatch", this.mark.color);
 			b.addEventListener("click", () => this.apply({ style: style as MarkStyle }));
 		}
-		chrome.createDiv({ cls: "inkwell-mark-section-label", text: t("color") });
 		const colors = chrome.createDiv({ cls: "inkwell-mark-row inkwell-mark-colors" });
 		// Kept across re-renders so edit mode survives a color change.
 		if (this.colors) colors.replaceWith(this.colors.el);
@@ -204,7 +190,7 @@ export class MarkEditor {
 		onClick: () => void,
 		title = label,
 	): HTMLButtonElement {
-		const b = parent.createEl("button", { cls: "inkwell-mark-action", attr: { "aria-label": title, title } });
+		const b = parent.createEl("button", { cls: "inkwell-mark-action", attr: { "aria-label": title } });
 		setIcon(b.createSpan({ cls: "inkwell-mark-action-icon" }), icon);
 		if (label) b.createSpan({ text: label });
 		else b.addClass("is-icon");
@@ -236,7 +222,7 @@ export function fillSideCard(card: HTMLElement, page: number, mark: Stroke, edit
 	head.createSpan({ cls: "inkwell-side-page", text: t("pageN", { page }) });
 
 	if (mark.text) {
-		const quote = card.createDiv({ cls: "inkwell-side-quote", attr: { "aria-label": t("markQuote") } });
+		const quote = card.createDiv({ cls: "inkwell-side-quote" });
 		setIcon(quote.createSpan({ cls: "inkwell-side-quote-icon" }), "quote");
 		quote.createSpan({ cls: "inkwell-side-quote-text", text: excerpt(mark.text, 160) });
 	}
@@ -276,12 +262,12 @@ export class MarkListPanel {
 		private readonly actions: MarkListActions,
 		private readonly filter: (entries: MarkEntry[], query: string) => MarkEntry[],
 	) {
-		this.el = parent.createDiv({ cls: "inkwell-mark-panel", attr: { "aria-label": t("markList") } });
-		const header = this.el.createDiv({ cls: "inkwell-mark-panel-header" });
+		this.el = parent.createDiv({ cls: "inkwell-mark-panel", attr: { role: "region" } });
+		const header = this.el.createDiv({ cls: "inkwell-mark-panel-header", attr: { title: t("dragPanelHint") } });
 		this.titleEl = header.createEl("strong", { cls: "inkwell-mark-panel-title" });
 		const exportNote = header.createEl("button", {
 			cls: "inkwell-mark-panel-export",
-			attr: { "aria-label": t("exportNoteDesc"), title: t("exportNoteDesc") },
+			attr: { "aria-label": t("exportNoteDesc") },
 		});
 		setIcon(exportNote.createSpan({ cls: "inkwell-mark-panel-export-icon" }), "file-text");
 		exportNote.createSpan({ text: t("exportNote") });
@@ -289,7 +275,9 @@ export class MarkListPanel {
 		const close = header.createEl("button", { cls: "clickable-icon", attr: { "aria-label": t("close") } });
 		setIcon(close, "x");
 		close.addEventListener("click", () => this.actions.close());
-		const search = this.el.createEl("input", {
+		const field = this.el.createDiv({ cls: "inkwell-search-field" });
+		setIcon(field.createSpan({ cls: "inkwell-search-icon" }), "search");
+		const search = field.createEl("input", {
 			cls: "inkwell-mark-search",
 			type: "search",
 			attr: { placeholder: t("markSearch") },
@@ -328,12 +316,15 @@ export class MarkListPanel {
 			const card = this.listEl.createEl("button", { cls: "inkwell-mark-card" });
 			card.style.setProperty("--inkwell-swatch", mark.color);
 			card.toggleClass("is-active", mark.id === this.activeId);
-			const meta = card.createDiv({ cls: "inkwell-mark-card-meta" });
-			meta.createEl("b", { text: `p.${page}` });
-			meta.createSpan({ text: markStyleLabel(markStyleOf(mark)) });
-			if (mark.text) card.createDiv({ cls: "inkwell-mark-card-quote", text: excerpt(mark.text, 140) });
-			if (mark.note) card.createDiv({ cls: "inkwell-mark-card-note", text: excerpt(mark.note, 140) });
-			if (mark.sideNote) card.createDiv({ cls: "inkwell-mark-card-side", text: excerpt(mark.sideNote, 100) });
+			// One row: how it is marked, what it says, and its page.
+			const style = markStyleOf(mark);
+			const look = card.createSpan({ cls: "inkwell-mark-card-look", attr: { "aria-label": markStyleLabel(style) } });
+			look.createSpan({ cls: `inkwell-style-glyph is-${style}`, text: "Ab" });
+			const body = card.createSpan({ cls: "inkwell-mark-card-body" });
+			body.createSpan({ cls: "inkwell-mark-card-quote", text: mark.text ? excerpt(mark.text, 140) : markStyleLabel(style) });
+			if (mark.note) body.createSpan({ cls: "inkwell-mark-card-note", text: excerpt(mark.note, 140) });
+			if (mark.sideNote) body.createSpan({ cls: "inkwell-mark-card-side", text: excerpt(mark.sideNote, 100) });
+			card.createSpan({ cls: "inkwell-mark-card-page", text: `p.${page}` });
 			card.addEventListener("click", () => this.actions.open(entry));
 		}
 	}

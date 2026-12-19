@@ -2,7 +2,7 @@
  * A PDF's text marks written out as a Markdown note, and updated again later
  * without losing what the user wrote in it. Pure module, unit tested.
  *
- * The note body is a preamble (title, anything the user put above the first
+ * The note body is a preamble (a hidden hint, anything the user put above the first
  * annotation), then one section per page: a heading, then one callout per
  * mark. Each generated piece starts with a hidden marker comment line:
  *
@@ -29,8 +29,7 @@ export interface NoteMark {
 
 export interface NoteText {
 	/** Heading of a new note. */
-	title: string;
-	/** Hidden hint under the title of a new note. */
+	/** Hidden hint at the top of a new note. */
 	intro: string;
 	/** Page heading, usually a link to that page of the PDF. */
 	page(n: number): string;
@@ -165,7 +164,7 @@ export function buildAnnotationNote(existing: string | null, marks: readonly Not
 	if (preamble === null) {
 		// A note without our content yet: keep all of it above.
 		const kept = existing === null ? [] : trimBlank(existing.replace(/\r\n?/g, "\n").split("\n"));
-		preamble = kept.length ? kept : [`# ${text.title}`, "", `%% ${text.intro} %%`];
+		preamble = kept.length ? kept : [`%% ${text.intro} %%`];
 	}
 
 	const markTails = new Map<string, string[]>();

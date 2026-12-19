@@ -10,7 +10,6 @@ import {
 } from "../src/annotationNote";
 
 const text: NoteText = {
-	title: "Paper annotations",
 	intro: "Write below any annotation; updates keep it.",
 	page: (n) => `[[Paper.pdf#page=${n}|Page ${n}]]`,
 	style: (s) => s,
@@ -34,8 +33,6 @@ describe("annotation note", () => {
 		);
 		expect(out).toBe(
 			[
-				"# Paper annotations",
-				"",
 				"%% Write below any annotation; updates keep it. %%",
 				"",
 				"%% inkwell:page 1 %%",
@@ -74,7 +71,7 @@ describe("annotation note", () => {
 	it("keeps the user's text under its mark, page and preamble when marks change", () => {
 		const first = buildAnnotationNote(null, [mark("a", 1), mark("b", 2)], text);
 		const edited = first
-			.replace("# Paper annotations", "# My reading notes\n\nIntro I wrote.")
+			.replace("%% Write below", "# My reading notes\n\nIntro I wrote.\n\n%% Write below")
 			.replace("> quote a\n", "> quote a\n\nMy thoughts on a.\n- point\n")
 			.replace("## [[Paper.pdf#page=2|Page 2]]\n", "## [[Paper.pdf#page=2|Page 2]]\n\nAbout page 2.\n");
 		// "a" changed its note, and a new mark "z" came before "b" on page 2.

@@ -92,7 +92,8 @@ describe("selection", () => {
 
 	it("finds the caret on the nearest line", () => {
 		expect(caretAt(boxes, 100, 105)).toEqual({ item: 0, index: 0 });
-		expect(caretAt(boxes, 185, 106)).toEqual({ item: 1, index: 3 }); // after "wor"
+		expect(caretAt(boxes, 194, 106)).toEqual({ item: 1, index: 3 }); // after "wor"
+		expect(caretAt(boxes, 186, 106)).toEqual({ item: 1, index: 2 }); // "wo" is more than half of "world"
 		expect(caretAt(boxes, 500, 125)).toEqual({ item: 2, index: 11 }); // past the end of line 2
 		expect(caretAt([], 0, 0)).toBeNull();
 	});

@@ -58,7 +58,6 @@ export async function writeAnnotationNote(
 	const notePath = normalizePath(path);
 	const vault = app.vault.getName();
 	const text: NoteText = {
-		title: t("noteTitle", { name: pdf.basename }),
 		intro: t("noteIntro"),
 		page: (n) => app.fileManager.generateMarkdownLink(pdf, notePath, `#page=${n}`, t("pageN", { page: n })),
 		style: (s) => markStyleLabel(s),

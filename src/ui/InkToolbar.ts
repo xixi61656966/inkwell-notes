@@ -26,6 +26,8 @@ export interface ToolbarButton {
 	icon: string;
 	label: string;
 	onClick: () => void;
+	/** Start a new group (its own capsule) with this button. */
+	newGroup?: boolean;
 }
 
 export interface ToolbarActions {
@@ -67,7 +69,8 @@ export function markStyleLabel(style: MarkStyle): string {
 }
 
 /**
- * Floating toolbar:  pen · highlighter · eraser | color · width | undo · redo | [clear] [extras]
+ * Floating toolbar, one capsule per group:
+ * (pen · highlighter · eraser …) (color · width) (undo · redo) (clear · extras …)
  * It sticks to the top of its scroll container. Tool, color and width live here
  * and are shared by every ink layer of the owning view.
  */
@@ -77,7 +80,7 @@ export class InkToolbar extends Component {
 	/** The pen or highlighter that was last selected; color and width apply to it. */
 	private lastDrawTool: DrawTool = "pen";
 	private readonly buttons: Record<string, HTMLButtonElement> = {};
-	/** The color and thickness buttons (with their separator). */
+	/** The capsule with the color and thickness buttons. */
 	private optionsEl!: HTMLElement;
 	private popover: { kind: PopoverKind; el: HTMLElement; anchor: HTMLElement } | null = null;
 	private clearArmed: number | null = null;
@@ -116,7 +119,9 @@ export class InkToolbar extends Component {
 	}
 
 	private build(): void {
-		const bar = this.rowEl.createDiv({ cls: "inkwell-toolbar", attr: { role: "toolbar" } });
+		const toolbar = this.rowEl.createDiv({ cls: "inkwell-toolbar", attr: { role: "toolbar" } });
+		const group = (cls = "") => toolbar.createDiv({ cls: `inkwell-toolbar-group ${cls}`.trim(), attr: { role: "group" } });
+		let bar = group();
 
 		if (this.actions.readTool) {
 			this.tool = "read";
@@ -140,11 +145,10 @@ export class InkToolbar extends Component {
 			const b = this.makeButton(bar, "image-plus", t("insertImage"), () => insertImage(b));
 			this.buttons.image = b;
 		}
-		bar.createDiv({ cls: "inkwell-sep" });
 
 		// Options of the current tool: color and thickness (or style / eraser size).
 		// Hidden for tools that have none (lasso, reading).
-		this.optionsEl = bar.createDiv({ cls: "inkwell-tool-options" });
+		this.optionsEl = group("inkwell-tool-options");
 		const colorBtn = this.makeButton(this.optionsEl, null, t("color"), () => this.togglePopover("color", colorBtn));
 		colorBtn.addClass("inkwell-color-button");
 		colorBtn.createSpan({ cls: "inkwell-swatch-dot" });
@@ -160,19 +164,22 @@ export class InkToolbar extends Component {
 		// With the text box tool it picks the font size.
 		widthBtn.createSpan({ cls: "inkwell-font-glyph", text: "A" });
 		this.buttons.width = widthBtn;
-		this.optionsEl.createDiv({ cls: "inkwell-sep" });
 
+		bar = group();
 		this.buttons.undo = this.makeButton(bar, "undo-2", t("undo"), () => this.actions.undo());
 		this.buttons.redo = this.makeButton(bar, "redo-2", t("redo"), () => this.actions.redo());
 
 		const extra = this.actions.extra ?? [];
-		if (this.actions.clear || extra.length) bar.createDiv({ cls: "inkwell-sep" });
+		if (this.actions.clear || extra.length) bar = group();
 		if (this.actions.clear) {
 			this.buttons.clear = this.makeButton(bar, "trash-2", this.actions.clearLabel ?? t("clear"), () =>
 				this.onClear(),
 			);
 		}
-		for (const b of extra) this.buttons[b.id] = this.makeButton(bar, b.icon, b.label, b.onClick);
+		for (const b of extra) {
+			if (b.newGroup) bar = group();
+			this.buttons[b.id] = this.makeButton(bar, b.icon, b.label, b.onClick);
+		}
 	}
 
 	private makeButton(
@@ -470,7 +477,7 @@ export class InkToolbar extends Component {
 		for (const style of MARK_STYLES) {
 			const b = el.createEl("button", {
 				cls: "inkwell-style-option",
-				attr: { "aria-label": markStyleLabel(style), title: markStyleLabel(style) },
+				attr: { "aria-label": markStyleLabel(style) },
 			});
 			if (style === current) b.addClass("is-active");
 			const glyph = b.createSpan({ cls: `inkwell-style-glyph is-${style}`, text: "Ab" });

@@ -8,6 +8,7 @@ import {
 	moment,
 	normalizePath,
 	Notice,
+	Platform,
 	Plugin,
 	TAbstractFile,
 	TFile,
@@ -43,6 +44,8 @@ import { isImagePath } from "./objects";
 import { configureImages, forgetImage } from "./ui/objectRender";
 import { showNote, showPdf, writeAnnotationNote } from "./annotationExport";
 import { createPdfDoc } from "./pdfModel";
+import { CLIP_VIEW_TYPE, ClipView } from "./ClipView";
+import type { Rect } from "./floating";
 
 const ICON = "pencil";
 
@@ -107,6 +110,8 @@ export default class InkwellPlugin extends Plugin {
 		this.registerEvent(this.app.workspace.on("file-open", () => this.syncAnnotators()));
 		// Tabs saved by an earlier version that had its own PDF view reopen in the reader.
 		this.registerView(LEGACY_PDF_VIEW_TYPE, (leaf) => new LegacyPdfView(leaf));
+		// A clip of a PDF page in a window of its own (pop-out windows can go on another screen).
+		this.registerView(CLIP_VIEW_TYPE, (leaf) => new ClipView(leaf, this));
 
 		// Left sidebar button: a small menu with every action.
 		this.addRibbonIcon(ICON, "Inkwell", (evt) => this.showRibbonMenu(evt));
@@ -151,6 +156,17 @@ export default class InkwellPlugin extends Plugin {
 			},
 		});
 		this.addCommand({
+			id: "search-pdf",
+			name: t("searchPdfCommand"),
+			checkCallback: (checking) => {
+				const view = this.app.workspace.getActiveViewOfType(FileView);
+				const annotator = view ? this.annotators.get(view) : undefined;
+				if (!annotator || annotator.isHidden()) return false;
+				if (!checking) annotator.openSearch();
+				return true;
+			},
+		});
+		this.addCommand({
 			id: "export-annotation-note",
 			name: t("exportNoteCommand"),
 			checkCallback: (checking) => {
@@ -176,21 +192,25 @@ export default class InkwellPlugin extends Plugin {
 		this.registerObsidianProtocolHandler("inkwell", (params) => void this.openMarkFromLink(params));
 		// Annotation note callouts take their mark's color, written as "[!inkwell|ffb300]".
 		this.registerMarkdownPostProcessor((el) => {
-			el.querySelectorAll<HTMLElement>('.callout[data-callout="inkwell"]').forEach((callout) => {
+			el.querySelectorAll<HTMLElement>('.callout[data-callout^="inkwell"]').forEach((callout) => {
 				const meta = callout.getAttribute("data-callout-metadata") ?? "";
-				if (!/^[0-9a-f]{6}$/i.test(meta)) return;
-				const n = parseInt(meta, 16);
-				callout.style.setProperty("--callout-color", `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`);
+				const removed = callout.getAttribute("data-callout") === "inkwell-removed";
+				const n = parseInt(/^[0-9a-f]{6}$/i.test(meta) ? meta : removed ? "8c8c8c" : "ffb300", 16);
+				const rgb = `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+				// Older Obsidian versions want bare "r, g, b" numbers here, newer ones a whole color.
+				const bare = /^\s*\d+\s*,/.test(getComputedStyle(document.body).getPropertyValue("--callout-default"));
+				callout.style.setProperty("--callout-color", bare ? rgb : `rgb(${rgb})`);
 			});
 		});
 
-		this.registerEvent(
-			this.app.vault.on("modify", (file) => {
-				if (!(file instanceof TFile)) return;
-				const views = this.views.get(file.path);
-				if (views) for (const v of views) void v.onExternalChange();
-			}),
-		);
+		const changed = (file: TAbstractFile) => {
+			if (!(file instanceof TFile)) return;
+			const views = this.views.get(file.path);
+			if (views) for (const v of views) void v.onExternalChange();
+		};
+		this.registerEvent(this.app.vault.on("modify", changed));
+		// The first ink for an open PDF can also arrive as a new file (from another device).
+		this.app.workspace.onLayoutReady(() => this.registerEvent(this.app.vault.on("create", changed)));
 		this.registerEvent(
 			this.app.vault.on("rename", (file, oldPath) => {
 				if (isPdf(file)) void this.onPdfRenamed(file, oldPath);
@@ -449,6 +469,69 @@ export default class InkwellPlugin extends Plugin {
 			await showNote(this.app, note, beside);
 		} catch (e) {
 			new Notice(t("noteExportFailed", { reason: (e as Error).message }));
+		}
+	};
+
+	/**
+	 * Per-device values such as panel positions: Obsidian's local storage for
+	 * this vault (not synced, since screens differ between devices).
+	 */
+	loadLocal = (key: string): unknown => {
+		const app = this.app as { loadLocalStorage?: (key: string) => unknown };
+		if (typeof app.loadLocalStorage === "function") return this.app.loadLocalStorage(`inkwell-${key}`);
+		try {
+			const raw = window.localStorage.getItem(`inkwell-${this.app.vault.getName()}-${key}`);
+			return raw === null ? null : (JSON.parse(raw) as unknown);
+		} catch {
+			return null;
+		}
+	};
+
+	saveLocal = (key: string, value: unknown): void => {
+		const app = this.app as { saveLocalStorage?: (key: string, value: unknown) => void };
+		if (typeof app.saveLocalStorage === "function") {
+			this.app.saveLocalStorage(`inkwell-${key}`, value);
+			return;
+		}
+		try {
+			const k = `inkwell-${this.app.vault.getName()}-${key}`;
+			if (value === null) window.localStorage.removeItem(k);
+			else window.localStorage.setItem(k, JSON.stringify(value));
+		} catch {
+			// Storage unavailable: the panel just opens in its default place next time.
+		}
+	};
+
+	/**
+	 * Opens a clip of a PDF page in a pop-out window (desktop only): a real
+	 * window that can be moved to another screen. Returns false where pop-out
+	 * windows are not available.
+	 */
+	popOutClip = async (pdf: string, page: number, region: Rect, width: number, height: number): Promise<boolean> => {
+		if (!Platform.isDesktopApp) {
+			new Notice(t("clipPopOutDesktopOnly"));
+			return false;
+		}
+		const leaf = this.app.workspace.openPopoutLeaf({ size: { width: Math.round(width), height: Math.round(height) } });
+		await leaf.setViewState({ type: CLIP_VIEW_TYPE, active: true, state: { pdf, page, region } });
+		return true;
+	};
+
+	/** Shows point (x, y) of a page (page units) in the PDF's reader tab, opening it if needed. */
+	revealPdfPoint = async (path: string, page: number, x: number, y: number): Promise<void> => {
+		const file = this.app.vault.getAbstractFileByPath(normalizePath(path));
+		if (!isPdf(file)) {
+			new Notice(t("noteLinkPdfMissing", { path }));
+			return;
+		}
+		const leaf = await showPdf(this.app, file);
+		// The reader and Inkwell attach asynchronously: try for a few seconds.
+		for (let i = 0; i < 60; i++) {
+			this.syncAnnotators();
+			const view = leaf.view;
+			const annotator = view instanceof FileView ? this.annotators.get(view) : undefined;
+			if (annotator?.revealPoint(page, x, y)) return;
+			await new Promise((r) => window.setTimeout(r, 100));
 		}
 	};
 

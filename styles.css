@@ -1,21 +1,70 @@
-/* Inkwell - handwriting canvas embedded in a note */
+/* Inkwell - handwriting canvases in notes and ink on PDFs */
 
-/* No overflow clipping here: the toolbar must be able to stick while the note
-   scrolls, and popovers may extend past a short canvas. */
+/* ----- Design tokens ----- */
+
+/* One source for every floating part, derived from the theme's own colors.
+   Surfaces are flat and borderless: a hairline ring plus one soft shadow lifts
+   them off the page. Choices are shown by a neutral fill; the accent color is
+   kept for "you are here" (the current result, focus, a selection). */
+body {
+	--inkwell-surface: var(--background-primary);
+	--inkwell-raised: var(--background-primary);
+	--inkwell-glass: color-mix(in srgb, var(--inkwell-surface) 92%, transparent);
+	--inkwell-fill: color-mix(in srgb, var(--text-normal) 6%, transparent);
+	--inkwell-fill-hover: color-mix(in srgb, var(--text-normal) 9%, transparent);
+	--inkwell-fill-on: color-mix(in srgb, var(--text-normal) 13%, transparent);
+	--inkwell-ring: rgba(0, 0, 0, 0.09);
+	--inkwell-shadow:
+		0 0 0 0.5px var(--inkwell-ring),
+		0 1px 3px rgba(0, 0, 0, 0.06),
+		0 10px 30px rgba(0, 0, 0, 0.12);
+	--inkwell-shadow-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 1px 3px rgba(0, 0, 0, 0.14);
+	--inkwell-radius-l: 18px;
+	--inkwell-radius-m: 12px;
+	--inkwell-radius-s: 8px;
+	--inkwell-ease: 160ms cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+
+body.theme-dark {
+	--inkwell-surface: color-mix(in srgb, var(--background-primary) 93%, white);
+	--inkwell-raised: color-mix(in srgb, var(--background-primary) 74%, white);
+	--inkwell-glass: color-mix(in srgb, var(--inkwell-surface) 95%, transparent);
+	--inkwell-fill: color-mix(in srgb, var(--text-normal) 8%, transparent);
+	--inkwell-fill-hover: color-mix(in srgb, var(--text-normal) 12%, transparent);
+	--inkwell-fill-on: color-mix(in srgb, var(--text-normal) 19%, transparent);
+	--inkwell-ring: rgba(255, 255, 255, 0.1);
+	--inkwell-shadow:
+		0 0 0 0.5px var(--inkwell-ring),
+		0 2px 6px rgba(0, 0, 0, 0.3),
+		0 14px 36px rgba(0, 0, 0, 0.42);
+	--inkwell-shadow-raised: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+/* Keyboard focus, the same on every Inkwell control. */
+.inkwell button:focus-visible,
+.inkwell-native-ui button:focus-visible,
+.inkwell-clip-layer button:focus-visible {
+	outline: 2px solid var(--interactive-accent);
+	outline-offset: 2px;
+}
+
+/* ----- Canvas frame ----- */
+
+/* No overflow clipping here: the toolbar moves down while the note scrolls,
+   and popovers may extend past a short canvas. */
 .inkwell {
 	position: relative;
 	border: 1px solid var(--background-modifier-border);
-	border-radius: 12px;
+	border-radius: 16px;
 	background: var(--background-primary);
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
 	margin: 0.75em 0;
 	user-select: none;
 	-webkit-user-select: none;
-	transition: box-shadow 160ms ease;
+	transition: box-shadow var(--inkwell-ease);
 }
 
 .inkwell:hover {
-	box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+	box-shadow: 0 4px 18px rgba(0, 0, 0, 0.06);
 }
 
 /* The canvas itself keeps the frame's rounded corners at the bottom. */
@@ -35,35 +84,42 @@
 
 /* ----- Floating toolbar ----- */
 
+/* While the canvas is on screen and its top has scrolled away, the canvas
+   view shifts this row down (transform) so the toolbar stays at the top of
+   the note. CSS sticky is not used: Obsidian's note containers can clip it. */
 .inkwell-toolbar-row {
-	position: sticky;
-	top: 6px;
+	position: relative;
 	z-index: 3;
 	display: flex;
 	justify-content: center;
 	padding: 8px 8px 4px;
-	/* The row itself is see-through and lets taps reach the canvas; only the pill is interactive. */
+	/* The row itself is see-through and lets taps reach the canvas; only the capsules are interactive. */
 	pointer-events: none;
 }
 
+/* One capsule per group of related buttons, with a little air between them. */
 .inkwell-toolbar {
-	--inkwell-accent-soft: hsla(var(--interactive-accent-hsl, 258, 88%, 66%), 0.15);
-	display: inline-flex;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: center;
+	gap: 6px;
+	max-width: 100%;
+}
+
+.inkwell-toolbar-group {
+	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
 	justify-content: center;
 	gap: 2px;
-	max-width: 100%;
-	padding: 5px 6px;
+	padding: 5px;
 	border-radius: 16px;
 	/* Slightly see-through glass over the page. */
-	background: color-mix(in srgb, var(--background-primary) 90%, transparent);
-	-webkit-backdrop-filter: blur(10px) saturate(1.4);
-	backdrop-filter: blur(10px) saturate(1.4);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
-	box-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.06),
-		0 8px 24px rgba(0, 0, 0, 0.1);
+	background: var(--inkwell-glass);
+	-webkit-backdrop-filter: blur(18px) saturate(1.6);
+	backdrop-filter: blur(18px) saturate(1.6);
+	box-shadow: var(--inkwell-shadow);
 	pointer-events: auto;
 }
 
@@ -76,14 +132,14 @@
 	height: 36px;
 	padding: 0;
 	border: none;
-	border-radius: 10px;
-	color: var(--icon-color, var(--text-muted));
+	border-radius: 11px;
+	color: var(--text-muted);
 	background: transparent;
 	box-shadow: none;
 	transition:
-		background-color 120ms ease,
-		color 120ms ease,
-		transform 80ms ease;
+		background-color var(--inkwell-ease),
+		color var(--inkwell-ease),
+		transform var(--inkwell-ease);
 }
 
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button svg {
@@ -93,23 +149,24 @@
 }
 
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button:hover {
-	background: var(--background-modifier-hover);
-	color: var(--icon-color-hover, var(--text-normal));
+	background: var(--inkwell-fill);
+	color: var(--text-normal);
 }
 
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button:active {
-	transform: scale(0.94);
+	transform: scale(0.92);
 }
 
+/* The chosen tool: full contrast on a neutral tile, so the only colors on show are your ink's. */
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button.is-active,
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button.is-open {
-	background: var(--inkwell-accent-soft);
-	color: var(--interactive-accent);
+	background: var(--inkwell-fill-on);
+	color: var(--text-normal);
 }
 
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button.is-armed {
-	background: rgba(var(--color-red-rgb, 224, 62, 62), 0.16);
-	color: var(--text-error);
+	background: var(--text-error);
+	color: #fff;
 }
 
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button:disabled {
@@ -117,6 +174,27 @@
 	cursor: default;
 	background: transparent;
 	transform: none;
+}
+
+/* In a narrow pane (a split, a small tablet) the PDF toolbar tightens before it wraps. */
+.inkwell-native-ui {
+	container: inkwell-reader / inline-size;
+}
+
+@container inkwell-reader (max-width: 800px) {
+	.inkwell-toolbar {
+		gap: 4px;
+	}
+
+	.inkwell-toolbar-group {
+		gap: 1px;
+		padding: 4px;
+		border-radius: 14px;
+	}
+
+	.inkwell-toolbar-row .inkwell-toolbar button.inkwell-button {
+		width: 31px;
+	}
 }
 
 /* A thin bar in the tool's color under the pen and highlighter icons. */
@@ -134,19 +212,9 @@
 
 .inkwell-sep {
 	width: 1px;
-	height: 22px;
+	height: 18px;
 	margin: 0 5px;
-	background: var(--background-modifier-border);
-	opacity: 0.8;
-}
-
-.inkwell-color-button .inkwell-swatch-dot {
-	width: 20px;
-	height: 20px;
-	box-shadow:
-		inset 0 0 0 1px rgba(0, 0, 0, 0.12),
-		0 0 0 2px var(--background-primary),
-		0 0 0 3px var(--background-modifier-border);
+	background: var(--inkwell-fill-on);
 }
 
 .inkwell-width-line {
@@ -164,18 +232,17 @@
 .inkwell-lasso-bar,
 .inkwell-selection-popover,
 .inkwell-mark-editor,
+.inkwell-mark-panel,
+.inkwell-search-preview,
+.inkwell-clip-window,
 .inkwell-paper-picker {
-	animation: inkwell-pop-in 120ms ease-out;
+	animation: inkwell-pop-in 180ms cubic-bezier(0.2, 0.9, 0.3, 1.1);
 }
 
 @keyframes inkwell-pop-in {
 	from {
 		opacity: 0;
-		transform: translateY(4px) scale(0.98);
-	}
-	to {
-		opacity: 1;
-		transform: none;
+		transform: translateY(6px) scale(0.97);
 	}
 }
 
@@ -183,74 +250,93 @@
 	position: absolute;
 	z-index: 4;
 	padding: 10px;
-	border-radius: 14px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow:
-		0 2px 4px rgba(0, 0, 0, 0.06),
-		0 12px 32px rgba(0, 0, 0, 0.16);
+	border-radius: var(--inkwell-radius-l);
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 	pointer-events: auto;
 }
 
-.inkwell-swatch-grid {
-	display: grid;
-	grid-template-columns: repeat(6, 30px);
-	gap: 4px;
-}
+/* ----- Color discs ----- */
 
 /* The theme styles every <button>; these selectors are specific enough to win,
    and the color itself sits on an inner dot the theme does not touch. */
-.inkwell-toolbar-row .inkwell-popover button.inkwell-swatch {
+.inkwell-swatch-grid button.inkwell-swatch,
+.inkwell-lasso-bar button.inkwell-swatch,
+.inkwell-selection-popover button.inkwell-swatch,
+.inkwell-paper-picker button.inkwell-swatch {
+	position: relative;
 	display: flex;
+	flex-shrink: 0;
 	align-items: center;
 	justify-content: center;
 	width: 30px;
 	height: 30px;
 	min-width: 30px;
 	padding: 0;
-	border: 2px solid transparent;
+	border: 0;
 	border-radius: 50%;
 	background: transparent;
 	box-shadow: none;
 	cursor: pointer;
+	transition: transform var(--inkwell-ease);
 }
 
-.inkwell-toolbar-row .inkwell-popover button.inkwell-swatch:hover {
-	background: var(--background-modifier-hover);
+/* Flat discs; a hairline keeps near-white ones visible. */
+.inkwell-swatch-dot {
+	display: block;
+	width: 20px;
+	height: 20px;
+	border-radius: 50%;
+	background-color: var(--inkwell-swatch, var(--text-normal));
+	box-shadow: inset 0 0 0 1px rgba(128, 128, 128, 0.22);
+	pointer-events: none;
 }
 
-.inkwell-toolbar-row .inkwell-popover button.inkwell-swatch.is-active {
-	border-color: var(--interactive-accent);
+.inkwell-swatch-grid:not(.is-editing) button.inkwell-swatch:hover,
+.inkwell-lasso-bar button.inkwell-swatch:hover,
+.inkwell-selection-popover button.inkwell-swatch:hover,
+.inkwell-paper-picker button.inkwell-swatch:hover {
+	transform: scale(1.12);
 }
 
-/* ----- Editable palettes: "+", edit, × to remove ----- */
-
-.inkwell-swatch-grid button.inkwell-swatch {
-	position: relative;
+/* The one in use wears a ring that shows on any color. */
+button.inkwell-swatch.is-active > .inkwell-swatch-dot {
+	box-shadow:
+		0 0 0 2px var(--inkwell-surface),
+		0 0 0 4px var(--text-normal);
 }
 
-/* "+" and the edit toggle: quiet outlined circles after the colors. */
+.inkwell-swatch-grid {
+	display: grid;
+	grid-template-columns: repeat(7, 30px);
+	gap: 4px;
+}
+
+/* In the mark editor the colors flow in one wrapping row. */
+.inkwell-mark-colors.inkwell-swatch-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+/* "+" and the edit toggle: quiet round buttons after the colors. */
 .inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool {
+	width: 24px;
+	height: 24px;
+	min-width: 24px;
+	margin: 3px;
 	color: var(--text-muted);
-	border: 1.5px dashed color-mix(in srgb, var(--text-muted) 55%, transparent);
-	transform: scale(0.86);
-}
-
-.inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-edit {
-	border-style: solid;
-	border-color: transparent;
-	background: var(--background-modifier-hover);
+	background: var(--inkwell-fill);
 }
 
 .inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool:hover {
 	color: var(--text-normal);
-	border-color: var(--text-muted);
+	background: var(--inkwell-fill-on);
 }
 
 .inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-edit.is-active {
-	color: var(--text-on-accent);
-	background: var(--interactive-accent);
-	border-color: transparent;
+	color: var(--background-primary);
+	background: var(--text-normal);
 }
 
 .inkwell-swatch-grid button.inkwell-swatch.inkwell-swatch-tool.is-disabled {
@@ -259,14 +345,15 @@
 }
 
 .inkwell-swatch-grid button.inkwell-swatch-tool svg {
-	width: 15px;
-	height: 15px;
+	width: 13px;
+	height: 13px;
 	stroke-width: 2.4;
 }
 
 /* A color in use but not saved yet: dashed ring; tapping it keeps it. */
 .inkwell-swatch-grid button.inkwell-swatch.is-unsaved {
-	border: 1.5px dashed var(--inkwell-swatch, var(--text-muted));
+	outline: 1.5px dashed var(--inkwell-swatch, var(--text-muted));
+	outline-offset: -2px;
 }
 
 /* Edit mode: colors wobble gently and wear a × badge. */
@@ -314,101 +401,145 @@
 	stroke-width: 3.5;
 }
 
-@media (prefers-reduced-motion: reduce) {
-	.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-removable {
-		animation: none;
-	}
+/* ----- Choices: sizes, pens, styles ----- */
+
+.inkwell-popover-width,
+.inkwell-popover-font,
+.inkwell-popover-style {
+	display: flex;
+	gap: 2px;
 }
 
-/* In the mark editor the colors flow in one wrapping row. */
-.inkwell-mark-colors.inkwell-swatch-grid {
-	display: flex;
+.inkwell-popover-style {
 	flex-wrap: wrap;
+	max-width: 260px;
 }
 
-.inkwell-popover-width {
-	display: flex;
-	gap: 4px;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 44px;
-	height: 40px;
-	padding: 0;
-	border-radius: 8px;
-	border: 2px solid transparent;
-	background: transparent;
-	box-shadow: none;
-	cursor: pointer;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option:hover {
-	background: var(--background-modifier-hover);
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option.is-active {
-	border-color: var(--interactive-accent);
-}
-
-.inkwell-popover-width.has-pens {
-	flex-direction: column;
-	gap: 6px;
-}
-
-.inkwell-pen-types,
-.inkwell-width-row {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type {
-	height: 30px;
-	padding: 0 10px;
-	border: 2px solid transparent;
-	border-radius: 8px;
-	font-size: var(--font-ui-smaller);
-	white-space: nowrap;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type.is-active {
-	border-color: var(--interactive-accent);
-}
-
+.inkwell-popover-width.has-pens,
 .inkwell-popover-eraser {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 8px;
 }
 
+.inkwell-pen-types,
+.inkwell-width-row,
 .inkwell-eraser-modes,
 .inkwell-eraser-sizes {
 	display: flex;
-	gap: 4px;
+	gap: 2px;
 }
 
-.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode {
+.inkwell-width-row,
+.inkwell-eraser-sizes {
+	justify-content: space-between;
+}
+
+/* Cells you pick one of: plain until pointed at, a neutral tile when chosen. */
+.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option,
+.inkwell-paper-picker button.inkwell-paper-kind {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	border: 0;
+	border-radius: var(--inkwell-radius-m);
+	background: transparent;
+	box-shadow: none;
+	cursor: pointer;
+	transition: background-color var(--inkwell-ease);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option {
+	width: 46px;
+	height: 40px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option {
+	width: 42px;
+	height: 36px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option {
+	align-items: flex-end;
+	width: 40px;
+	height: 42px;
+	padding-bottom: 8px;
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option:hover,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option:hover,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option:hover,
+.inkwell-paper-picker button.inkwell-paper-kind:hover {
+	background: var(--inkwell-fill);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-width-option.is-active,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option.is-active,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option.is-active,
+.inkwell-paper-picker button.inkwell-paper-kind.is-active {
+	background: var(--inkwell-fill-on);
+}
+
+/* Segmented choices: one tray, the chosen part rises out of it. */
+.inkwell-pen-types,
+.inkwell-eraser-modes,
+.inkwell-mark-styles {
+	padding: 3px;
+	border-radius: var(--inkwell-radius-m);
+	background: var(--inkwell-fill);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode,
+.inkwell-mark-editor button.inkwell-style-option,
+.inkwell-paper-picker button.inkwell-paper-spacing {
+	display: flex;
 	flex: 1;
+	align-items: center;
+	justify-content: center;
+	min-width: 0;
 	height: 30px;
-	padding: 0 10px;
-	border: 2px solid transparent;
-	border-radius: 8px;
+	padding: 0 11px;
+	border: 0;
+	border-radius: 9px;
+	background: transparent;
+	box-shadow: none;
+	color: var(--text-muted);
 	font-size: var(--font-ui-smaller);
+	font-weight: 500;
 	white-space: nowrap;
+	cursor: pointer;
+	transition:
+		background-color var(--inkwell-ease),
+		color var(--inkwell-ease),
+		box-shadow var(--inkwell-ease);
 }
 
-.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode.is-active {
-	border-color: var(--interactive-accent);
+.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type:hover,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode:hover,
+.inkwell-mark-editor button.inkwell-style-option:hover,
+.inkwell-paper-picker button.inkwell-paper-spacing:hover {
+	color: var(--text-normal);
+	background: var(--inkwell-fill);
+}
+
+.inkwell-toolbar-row .inkwell-popover button.inkwell-pen-type.is-active,
+.inkwell-toolbar-row .inkwell-popover button.inkwell-eraser-mode.is-active,
+.inkwell-mark-editor button.inkwell-style-option.is-active,
+.inkwell-paper-picker button.inkwell-paper-spacing.is-active {
+	color: var(--text-normal);
+	background: var(--inkwell-raised);
+	box-shadow: var(--inkwell-shadow-raised);
 }
 
 .inkwell-eraser-dot {
 	display: block;
 	border-radius: 50%;
 	border: 1.5px solid var(--text-muted);
-	background: var(--background-secondary);
+	background: transparent;
 	pointer-events: none;
 }
 
@@ -457,34 +588,6 @@
 	display: inline-block;
 }
 
-.inkwell-popover-font {
-	display: flex;
-	align-items: flex-end;
-	gap: 4px;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option {
-	width: 38px;
-	height: 40px;
-	padding: 0 0 6px;
-	display: flex;
-	align-items: flex-end;
-	justify-content: center;
-	border-radius: 8px;
-	background: transparent;
-	box-shadow: none;
-	border: 1px solid transparent;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option:hover {
-	background: var(--background-modifier-hover);
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-font-option.is-active {
-	border-color: var(--interactive-accent);
-	background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
-}
-
 .inkwell-font-sample {
 	line-height: 1;
 	font-weight: 600;
@@ -503,25 +606,25 @@
 	overscroll-behavior-x: contain;
 }
 
-.inkwell-zoom-badge {
+.inkwell button.inkwell-zoom-badge {
 	position: absolute;
 	right: 12px;
-	bottom: 44px;
+	bottom: 58px;
 	z-index: 6;
-	height: 26px;
-	padding: 0 10px;
-	border-radius: 13px;
+	height: 28px;
+	padding: 0 12px;
+	border: 0;
+	border-radius: 999px;
 	font-size: var(--font-ui-smaller);
+	font-weight: 600;
 	font-variant-numeric: tabular-nums;
 	color: var(--text-muted);
-	background: color-mix(in srgb, var(--background-primary) 85%, transparent);
-	backdrop-filter: blur(8px);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 	cursor: pointer;
 }
 
-.inkwell-zoom-badge:hover {
+.inkwell button.inkwell-zoom-badge:hover {
 	color: var(--text-normal);
 }
 
@@ -553,12 +656,6 @@
 }
 
 /* The current tool's options (color, thickness); hidden for lasso and reading. */
-.inkwell-tool-options {
-	display: flex;
-	align-items: center;
-	gap: 2px;
-}
-
 .inkwell-tool-options.is-hidden,
 .inkwell-toolbar-row .inkwell-toolbar button.inkwell-button.is-hidden {
 	display: none;
@@ -598,58 +695,19 @@
 	box-shadow: inset -5px 5px 0 -2px var(--inkwell-swatch, #ffb300);
 }
 
-.inkwell-popover-style {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 4px;
-	max-width: 260px;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option,
-.inkwell-mark-editor button.inkwell-style-option {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	min-width: 40px;
-	height: 34px;
-	padding: 0 4px;
-	border: 2px solid transparent;
-	border-radius: 8px;
-	background: transparent;
-	box-shadow: none;
-	cursor: pointer;
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option:hover,
-.inkwell-mark-editor button.inkwell-style-option:hover {
-	background: var(--background-modifier-hover);
-}
-
-.inkwell-toolbar-row .inkwell-popover button.inkwell-style-option.is-active,
-.inkwell-mark-editor button.inkwell-style-option.is-active {
-	border-color: var(--interactive-accent);
-}
-
 /* ----- Mark editor (PDF) ----- */
 
-/* A floating card with real depth: a hairline edge, a soft contact shadow and
-   a wide ambient one; recessed trays for choices, raised chips for the current one. */
+/* A floating card: how the mark looks, what it marks, and what you think of it. */
 .inkwell-mark-editor {
-	--inkwell-tray: color-mix(in srgb, var(--background-secondary) 70%, var(--background-modifier-border));
 	position: absolute;
 	z-index: 6;
 	width: 320px;
 	max-width: calc(100% - 16px);
 	box-sizing: border-box;
-	padding: 14px 14px 12px;
-	border-radius: 16px;
-	background: var(--background-primary);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
-	box-shadow:
-		0 0 0 0.5px rgba(0, 0, 0, 0.04),
-		0 1px 2px rgba(0, 0, 0, 0.06),
-		0 8px 20px rgba(0, 0, 0, 0.1),
-		0 24px 56px rgba(0, 0, 0, 0.14);
+	padding: 15px;
+	border-radius: var(--inkwell-radius-l);
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 	display: flex;
 	flex-direction: column;
 	gap: 12px;
@@ -657,26 +715,20 @@
 	-webkit-user-select: text;
 }
 
-.theme-dark .inkwell-mark-editor {
-	--inkwell-tray: color-mix(in srgb, var(--background-primary) 60%, black);
-	background: color-mix(in srgb, var(--background-primary) 92%, white);
-	box-shadow:
-		0 0 0 1px rgba(255, 255, 255, 0.04) inset,
-		0 1px 2px rgba(0, 0, 0, 0.4),
-		0 12px 32px rgba(0, 0, 0, 0.45),
-		0 28px 64px rgba(0, 0, 0, 0.35);
-}
-
 .inkwell-mark-editor.is-compact {
 	width: auto;
 	min-width: 300px;
 }
 
+/* The header is the editor's drag handle. */
 .inkwell-mark-head {
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
 	display: flex;
 	align-items: center;
 	gap: 8px;
-	margin-bottom: -2px;
 }
 
 .inkwell-mark-head-dot {
@@ -684,15 +736,12 @@
 	height: 10px;
 	border-radius: 50%;
 	background: var(--inkwell-swatch, #ffb300);
-	box-shadow:
-		0 0 0 3px color-mix(in srgb, var(--inkwell-swatch, #ffb300) 22%, transparent),
-		inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .inkwell-mark-head-title {
 	flex: 1;
-	font-size: var(--font-ui-small);
-	font-weight: 600;
+	font-size: var(--font-ui-medium);
+	font-weight: 700;
 	color: var(--text-normal);
 }
 
@@ -705,15 +754,7 @@
 .inkwell-mark-chrome {
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
-}
-
-.inkwell-mark-section-label {
-	font-size: 11px;
-	font-weight: 600;
-	letter-spacing: 0.04em;
-	color: var(--text-faint);
-	margin-top: 2px;
+	gap: 8px;
 }
 
 .inkwell-mark-row {
@@ -721,125 +762,55 @@
 	align-items: center;
 }
 
-/* Styles: one recessed tray; the chosen style rises out of it. */
 .inkwell-mark-styles {
-	justify-content: space-between;
-	padding: 3px;
-	border-radius: 11px;
-	background: var(--inkwell-tray);
-	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+	gap: 2px;
 }
 
 .inkwell-mark-editor .inkwell-mark-styles button.inkwell-style-option {
-	flex: 1;
-	min-width: 0;
 	height: 32px;
 	padding: 0;
-	border: 0;
-	border-radius: 8px;
-	background: transparent;
-	box-shadow: none;
-	transition:
-		background-color 120ms ease,
-		box-shadow 120ms ease,
-		transform 120ms ease;
 }
 
-.inkwell-mark-editor .inkwell-mark-styles button.inkwell-style-option:hover {
-	background: color-mix(in srgb, var(--background-primary) 55%, transparent);
-}
-
-.inkwell-mark-editor .inkwell-mark-styles button.inkwell-style-option.is-active {
-	background: var(--background-primary);
-	box-shadow:
-		0 1px 2px rgba(0, 0, 0, 0.12),
-		0 2px 6px rgba(0, 0, 0, 0.08);
-}
-
-.inkwell-mark-editor .inkwell-mark-styles button.inkwell-style-option:active {
-	transform: scale(0.94);
-}
-
-.inkwell-mark-styles .inkwell-style-glyph {
-	font-size: 13px;
-}
-
-/* Colors: glossy beads; the chosen one gets a ring in its own color. */
 .inkwell-mark-colors {
-	gap: 10px;
-	padding: 2px 2px 0;
+	margin: 0 -3px;
 }
 
-.inkwell-mark-editor button.inkwell-swatch {
+/* The quoted text, on a tint of the mark's own color. */
+.inkwell-mark-quote,
+.inkwell-side-quote {
 	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 28px;
-	height: 28px;
-	min-width: 28px;
-	padding: 0;
-	border: 0;
-	border-radius: 50%;
-	background: transparent;
-	box-shadow: none;
-	cursor: pointer;
-	transition: transform 120ms ease;
+	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 13%, var(--inkwell-surface));
+	color: var(--text-normal);
 }
 
-.inkwell-mark-editor .inkwell-swatch-grid:not(.is-editing) button.inkwell-swatch:hover {
-	transform: translateY(-1px);
-}
-
-.inkwell-mark-editor button.inkwell-swatch.inkwell-swatch-tool {
-	transform: scale(0.86);
-}
-
-.inkwell-mark-editor button.inkwell-swatch .inkwell-swatch-dot {
-	width: 22px;
-	height: 22px;
-	box-shadow:
-		inset 0 1px 1px rgba(255, 255, 255, 0.45),
-		inset 0 -2px 3px rgba(0, 0, 0, 0.12),
-		0 1px 3px rgba(0, 0, 0, 0.25);
-}
-
-.inkwell-mark-editor button.inkwell-swatch.is-active .inkwell-swatch-dot {
-	box-shadow:
-		inset 0 1px 1px rgba(255, 255, 255, 0.45),
-		0 0 0 2px var(--background-primary),
-		0 0 0 4px var(--inkwell-swatch, var(--interactive-accent)),
-		0 3px 8px rgba(0, 0, 0, 0.25);
-}
-
-/* The quoted text: a tinted card with the mark's color along its edge. */
 .inkwell-mark-quote {
-	position: relative;
-	display: flex;
 	gap: 8px;
 	max-height: 7.5em;
 	overflow: auto;
-	padding: 9px 12px 9px 10px;
-	border-radius: 10px;
-	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 10%, var(--background-primary));
-	box-shadow: inset 3px 0 0 var(--inkwell-swatch, #ffb300);
-	color: var(--text-normal);
+	padding: 10px 12px;
+	border-radius: var(--inkwell-radius-m);
 	font-size: var(--font-ui-small);
 	line-height: 1.55;
 	white-space: pre-wrap;
 }
 
-.inkwell-mark-quote-icon {
+.inkwell-mark-quote-icon,
+.inkwell-side-quote-icon {
 	display: inline-flex;
 	flex-shrink: 0;
-	padding-left: 4px;
 	color: var(--inkwell-swatch, #ffb300);
-	opacity: 0.8;
+}
+
+/* Dark blues and reds need lifting to show on a dark tint. */
+.theme-dark .inkwell-mark-quote-icon,
+.theme-dark .inkwell-side-quote-icon {
+	color: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 60%, white);
 }
 
 .inkwell-mark-quote-icon svg {
 	width: 14px;
 	height: 14px;
-	margin-top: 2px;
+	margin-top: 3px;
 }
 
 .inkwell-mark-field {
@@ -849,34 +820,28 @@
 }
 
 .inkwell-mark-field-label {
-	font-size: 11px;
+	font-size: var(--font-ui-smaller);
 	font-weight: 600;
-	letter-spacing: 0.04em;
-	color: var(--text-faint);
+	color: var(--text-muted);
 }
 
-/* Note fields sit slightly sunken into the card. */
 .inkwell-mark-editor .inkwell-mark-field textarea {
 	width: 100%;
 	box-sizing: border-box;
 	resize: vertical;
-	padding: 8px 10px;
-	border-radius: 10px;
-	border: 1px solid transparent;
-	background: var(--inkwell-tray);
-	box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+	padding: 9px 12px;
+	border: 0;
+	border-radius: var(--inkwell-radius-m);
+	background: var(--inkwell-fill);
+	box-shadow: none;
 	font-size: var(--font-ui-small);
 	line-height: 1.5;
-	transition:
-		border-color 120ms ease,
-		box-shadow 120ms ease,
-		background-color 120ms ease;
+	transition: box-shadow var(--inkwell-ease);
 }
 
 .inkwell-mark-editor .inkwell-mark-field textarea:focus {
-	border-color: var(--interactive-accent);
-	background: var(--background-primary);
-	box-shadow: 0 0 0 3px color-mix(in srgb, var(--interactive-accent) 18%, transparent);
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
 }
 
 /* Footer: soft buttons on the left, a quiet delete on the right. */
@@ -885,8 +850,6 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 8px;
-	padding-top: 10px;
-	border-top: 1px solid color-mix(in srgb, var(--background-modifier-border) 70%, transparent);
 }
 
 .inkwell-mark-actions-main {
@@ -895,116 +858,100 @@
 	gap: 6px;
 }
 
-.inkwell-mark-editor button.inkwell-mark-action {
+/* Pills: a soft fill, or solid contrast for the main one. */
+.inkwell-mark-editor button.inkwell-mark-action,
+.inkwell-mark-panel button.inkwell-mark-panel-export,
+.inkwell-paper-picker .inkwell-paper-actions button,
+.inkwell-selection-popover button.inkwell-pop-button {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	height: 30px;
-	padding: 0 10px;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 90%, transparent);
-	border-radius: 9px;
-	background: var(--background-primary);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-	color: var(--text-muted);
+	justify-content: center;
+	gap: 6px;
+	height: 32px;
+	padding: 0 13px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--inkwell-fill);
+	box-shadow: none;
+	color: var(--text-normal);
 	font-size: var(--font-ui-smaller);
+	font-weight: 500;
+	white-space: nowrap;
 	cursor: pointer;
 	transition:
-		color 120ms ease,
-		background-color 120ms ease,
-		box-shadow 120ms ease,
-		transform 120ms ease;
+		color var(--inkwell-ease),
+		background-color var(--inkwell-ease),
+		transform var(--inkwell-ease);
 }
 
-.inkwell-mark-editor button.inkwell-mark-action:hover {
-	color: var(--text-normal);
-	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
-	transform: translateY(-1px);
+.inkwell-mark-editor button.inkwell-mark-action:hover,
+.inkwell-mark-panel button.inkwell-mark-panel-export:hover,
+.inkwell-paper-picker .inkwell-paper-actions button:hover,
+.inkwell-selection-popover button.inkwell-pop-button:hover {
+	background: var(--inkwell-fill-on);
 }
 
-.inkwell-mark-editor button.inkwell-mark-action:active {
-	transform: translateY(0) scale(0.97);
-	box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08);
+.inkwell-mark-editor button.inkwell-mark-action:active,
+.inkwell-mark-panel button.inkwell-mark-panel-export:active,
+.inkwell-paper-picker .inkwell-paper-actions button:active {
+	transform: scale(0.95);
 }
 
 .inkwell-mark-editor button.inkwell-mark-action.is-primary {
-	border-color: transparent;
-	background: var(--interactive-accent);
-	color: var(--text-on-accent);
-	box-shadow: 0 2px 6px color-mix(in srgb, var(--interactive-accent) 40%, transparent);
+	background: var(--text-normal);
+	color: var(--background-primary);
+	font-weight: 600;
+}
+
+.inkwell-mark-editor button.inkwell-mark-action.is-primary:hover {
+	background: color-mix(in srgb, var(--text-normal) 85%, var(--background-primary));
 }
 
 .inkwell-mark-editor button.inkwell-mark-action.is-icon {
-	width: 30px;
+	flex-shrink: 0;
+	width: 32px;
 	padding: 0;
-	justify-content: center;
 }
 
 .inkwell-mark-editor button.inkwell-mark-action.is-danger {
-	border-color: transparent;
 	background: transparent;
-	box-shadow: none;
-	color: var(--text-faint);
+	color: var(--text-muted);
 }
 
 .inkwell-mark-editor button.inkwell-mark-action.is-danger:hover {
 	color: var(--text-error);
 	background: color-mix(in srgb, var(--text-error) 12%, transparent);
-	transform: none;
 }
 
-.inkwell-mark-action-icon {
+.inkwell-mark-action-icon,
+.inkwell-mark-panel-export-icon {
 	display: inline-flex;
 }
 
-.inkwell-mark-action-icon svg {
+.inkwell-mark-action-icon svg,
+.inkwell-mark-panel-export-icon svg {
 	width: 14px;
 	height: 14px;
 }
 
 /* ----- Side card beside the page ----- */
 
-/* A smaller sibling of the mark editor: same hairline edge and layered shadow,
-   the same color dot, tinted quote and quiet labels. Heights here are mirrored
-   by estimateCardHeight() in marks.ts; keep the two in step. */
+/* A smaller sibling of the mark editor. Heights here are mirrored by
+   estimateCardHeight() in marks.ts; keep the two in step. */
 .inkwell-side-card {
-	--inkwell-tray: color-mix(in srgb, var(--background-secondary) 70%, var(--background-modifier-border));
 	position: absolute;
 	z-index: 4;
 	box-sizing: border-box;
-	padding: 10px 12px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
-	box-shadow:
-		0 0 0 0.5px rgba(0, 0, 0, 0.04),
-		0 1px 2px rgba(0, 0, 0, 0.06),
-		0 6px 16px rgba(0, 0, 0, 0.08),
-		0 16px 36px rgba(0, 0, 0, 0.1);
+	padding: 11px 13px;
+	border-radius: 16px;
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 	font-size: var(--font-ui-smaller);
 	line-height: 18px;
 	cursor: pointer;
 	display: flex;
 	flex-direction: column;
 	gap: 8px;
-	transition: box-shadow 120ms ease;
-}
-
-.inkwell-side-card:hover {
-	box-shadow:
-		0 0 0 0.5px rgba(0, 0, 0, 0.05),
-		0 2px 4px rgba(0, 0, 0, 0.08),
-		0 10px 24px rgba(0, 0, 0, 0.12),
-		0 22px 48px rgba(0, 0, 0, 0.14);
-}
-
-.theme-dark .inkwell-side-card {
-	--inkwell-tray: color-mix(in srgb, var(--background-primary) 60%, black);
-	background: color-mix(in srgb, var(--background-primary) 92%, white);
-	box-shadow:
-		0 0 0 1px rgba(255, 255, 255, 0.04) inset,
-		0 1px 2px rgba(0, 0, 0, 0.4),
-		0 10px 28px rgba(0, 0, 0, 0.42),
-		0 24px 56px rgba(0, 0, 0, 0.32);
 }
 
 .inkwell-side-head {
@@ -1021,9 +968,6 @@
 	height: 8px;
 	border-radius: 50%;
 	background: var(--inkwell-swatch, #ffb300);
-	box-shadow:
-		0 0 0 3px color-mix(in srgb, var(--inkwell-swatch, #ffb300) 22%, transparent),
-		inset 0 1px 0 rgba(255, 255, 255, 0.4);
 }
 
 .inkwell-side-kind {
@@ -1032,38 +976,21 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-	font-weight: 600;
+	font-weight: 700;
 	color: var(--text-normal);
 }
 
 .inkwell-side-page {
 	flex-shrink: 0;
-	padding: 0 7px;
-	border-radius: 999px;
-	background: var(--inkwell-tray);
 	color: var(--text-faint);
 	font-size: 11px;
-	line-height: 17px;
 	font-variant-numeric: tabular-nums;
 }
 
-/* The quoted text: tinted with the mark's color, its color along the edge. */
 .inkwell-side-quote {
-	display: flex;
 	gap: 6px;
-	padding: 7px 10px 7px 9px;
-	border-radius: 8px;
-	background: color-mix(in srgb, var(--inkwell-swatch, #ffb300) 10%, var(--background-primary));
-	box-shadow: inset 3px 0 0 var(--inkwell-swatch, #ffb300);
-	color: var(--text-normal);
-}
-
-.inkwell-side-quote-icon {
-	display: inline-flex;
-	flex-shrink: 0;
-	padding-left: 3px;
-	color: var(--inkwell-swatch, #ffb300);
-	opacity: 0.8;
+	padding: 7px 10px;
+	border-radius: 10px;
 }
 
 .inkwell-side-quote-icon svg {
@@ -1095,7 +1022,6 @@
 .inkwell-side-label {
 	font-size: 11px;
 	font-weight: 600;
-	letter-spacing: 0.04em;
 	line-height: 15px;
 	color: var(--text-faint);
 }
@@ -1109,27 +1035,25 @@
 	color: var(--text-muted);
 }
 
-/* No notes yet: a dashed invitation that lights up when the card is hovered. */
+/* No notes yet: an invitation that answers when the card is pointed at. */
 .inkwell-side-hint {
 	display: flex;
 	align-items: center;
 	gap: 6px;
 	height: 26px;
 	box-sizing: border-box;
-	padding: 0 8px;
-	border-radius: 8px;
-	border: 1px dashed color-mix(in srgb, var(--background-modifier-border) 90%, var(--text-faint));
-	color: var(--text-faint);
+	padding: 0 10px;
+	border-radius: 999px;
+	color: var(--text-muted);
+	background: var(--inkwell-fill);
 	transition:
-		color 120ms ease,
-		border-color 120ms ease,
-		background-color 120ms ease;
+		color var(--inkwell-ease),
+		background-color var(--inkwell-ease);
 }
 
 .inkwell-side-card:hover .inkwell-side-hint {
-	color: var(--interactive-accent);
-	border-color: color-mix(in srgb, var(--interactive-accent) 55%, transparent);
-	background: color-mix(in srgb, var(--interactive-accent) 7%, transparent);
+	color: var(--text-normal);
+	background: var(--inkwell-fill-on);
 }
 
 .inkwell-side-hint-icon {
@@ -1163,7 +1087,7 @@
 	background: var(--inkwell-swatch, #ffb300);
 }
 
-/* ----- Annotation list panel ----- */
+/* ----- Annotation list and search panels ----- */
 
 .inkwell-mark-panel {
 	position: absolute;
@@ -1171,27 +1095,43 @@
 	top: 52px;
 	right: 8px;
 	bottom: 8px;
-	width: 300px;
+	width: 320px;
 	max-width: calc(100% - 16px);
+	box-sizing: border-box;
 	display: flex;
 	flex-direction: column;
-	gap: 8px;
-	padding: 10px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+	gap: 10px;
+	padding: 14px 12px 0;
+	border-radius: var(--inkwell-radius-l);
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 }
 
 .inkwell-native-ui > .inkwell-mark-panel {
 	bottom: 72px;
 }
 
+/* The header is the panel's drag handle. */
 .inkwell-mark-panel-header {
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 6px;
+	min-height: 32px;
+	padding-left: 8px;
+}
+
+.inkwell-mark-editor.is-dragging,
+.inkwell-mark-panel.is-dragging {
+	opacity: 0.92;
+}
+
+.inkwell-mark-editor.is-dragging .inkwell-mark-head,
+.inkwell-mark-panel.is-dragging .inkwell-mark-panel-header {
+	cursor: grabbing;
 }
 
 .inkwell-mark-panel-title {
@@ -1200,94 +1140,289 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
-}
-
-.inkwell-mark-panel button.inkwell-mark-panel-export {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	height: 28px;
-	padding: 0 10px;
-	border-radius: 8px;
-	border: 1px solid color-mix(in srgb, var(--background-modifier-border) 90%, transparent);
-	background: var(--background-primary);
-	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-	color: var(--text-muted);
-	font-size: var(--font-ui-smaller);
-	white-space: nowrap;
-	cursor: pointer;
-}
-
-.inkwell-mark-panel button.inkwell-mark-panel-export:hover {
+	font-size: 17px;
+	font-weight: 700;
 	color: var(--text-normal);
-	box-shadow: 0 2px 6px rgba(0, 0, 0, 0.1);
 }
 
-.inkwell-mark-panel-export-icon {
-	display: inline-flex;
+/* Round icon buttons in panels: close, previous, next. */
+.inkwell-mark-panel button.clickable-icon {
+	flex-shrink: 0;
+	width: 32px;
+	height: 32px;
+	padding: 0;
+	border-radius: 50%;
+	color: var(--text-muted);
+	background: transparent;
+	transition:
+		color var(--inkwell-ease),
+		background-color var(--inkwell-ease);
 }
 
-.inkwell-mark-panel-export-icon svg {
-	width: 14px;
-	height: 14px;
+.inkwell-mark-panel button.clickable-icon:hover {
+	color: var(--text-normal);
+	background: var(--inkwell-fill-hover);
 }
 
-/* ----- Annotation notes: Inkwell's callouts take the mark's own color ----- */
-
-.callout[data-callout="inkwell"] {
-	--callout-color: 255, 179, 0;
-	--callout-icon: lucide-highlighter;
+.inkwell-mark-panel button.clickable-icon svg {
+	width: 17px;
+	height: 17px;
 }
 
-.callout[data-callout="inkwell-removed"] {
-	--callout-color: 140, 140, 140;
-	--callout-icon: lucide-trash-2;
-	opacity: 0.75;
+.inkwell-search-row {
+	display: flex;
+	align-items: center;
+	gap: 2px;
 }
 
-.inkwell-mark-search {
+/* A rounded field with the magnifier inside. */
+.inkwell-search-field {
+	position: relative;
+	flex: 1;
+	min-width: 0;
+}
+
+.inkwell-mark-panel > .inkwell-search-field {
+	flex: none;
+}
+
+.inkwell-search-icon {
+	position: absolute;
+	left: 12px;
+	top: 0;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	color: var(--text-faint);
+	pointer-events: none;
+}
+
+.inkwell-search-icon svg {
+	width: 15px;
+	height: 15px;
+}
+
+.inkwell-mark-panel .inkwell-search-field input.inkwell-mark-search {
 	width: 100%;
+	height: 36px;
+	padding: 0 12px 0 35px;
+	border: 0;
+	border-radius: 999px;
+	background: var(--inkwell-fill);
+	box-shadow: none;
+	font-size: var(--font-ui-small);
+	transition: box-shadow var(--inkwell-ease);
 }
 
+.inkwell-mark-panel .inkwell-search-field input.inkwell-mark-search:hover {
+	background: var(--inkwell-fill-hover);
+}
+
+.inkwell-mark-panel .inkwell-search-field input.inkwell-mark-search:focus {
+	background: transparent;
+	box-shadow: inset 0 0 0 1.5px var(--interactive-accent);
+}
+
+.inkwell-search-status {
+	min-height: 1.4em;
+	padding-left: 10px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+/* Rows run to the panel's edge and fade out at the bottom instead of being cut off. */
 .inkwell-mark-list {
 	flex: 1 1 auto;
+	min-height: 0;
 	overflow-y: auto;
 	display: flex;
 	flex-direction: column;
-	gap: 6px;
+	gap: 1px;
+	padding-bottom: 22px;
+	-webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
+	mask-image: linear-gradient(to bottom, #000 calc(100% - 24px), transparent);
 }
 
-.inkwell-mark-panel button.inkwell-mark-card {
+/* One row: a narrow first column, the text, and (annotations) the page at the end. */
+.inkwell-mark-panel button.inkwell-search-hit,
+.inkwell-mark-panel button.inkwell-mark-card,
+.inkwell-mark-panel button.inkwell-search-section {
 	display: flex;
-	flex-direction: column;
-	align-items: stretch;
-	gap: 3px;
+	flex-shrink: 0;
+	align-items: baseline;
+	justify-content: flex-start;
+	gap: 10px;
+	width: 100%;
 	height: auto;
 	padding: 8px 10px;
+	border: 0;
+	border-radius: var(--inkwell-radius-m);
+	background: transparent;
+	box-shadow: none;
 	text-align: left;
 	white-space: normal;
-	border-radius: 8px;
-	border-left: 4px solid var(--inkwell-swatch, #ffb300);
-	background: var(--background-secondary);
-	box-shadow: none;
+	font-size: var(--font-ui-small);
+	font-weight: 400;
+	line-height: 1.5;
+	color: var(--text-normal);
 	cursor: pointer;
+	transition: background-color var(--inkwell-ease);
 }
 
-.inkwell-mark-panel button.inkwell-mark-card:hover,
+.inkwell-mark-panel button.inkwell-search-hit:hover,
+.inkwell-mark-panel button.inkwell-mark-card:hover {
+	background: var(--inkwell-fill);
+}
+
+.inkwell-mark-panel button.inkwell-search-hit.is-active,
 .inkwell-mark-panel button.inkwell-mark-card.is-active {
-	background: var(--background-modifier-hover);
+	background: var(--inkwell-fill-hover);
 }
 
-.inkwell-mark-card-meta {
-	display: flex;
-	gap: 8px;
+/* Page numbers: quiet, aligned digits; the accent marks the one shown. */
+.inkwell-search-page,
+.inkwell-mark-card-page {
+	flex-shrink: 0;
 	font-size: var(--font-ui-smaller);
-	color: var(--text-muted);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.inkwell-search-page {
+	min-width: 34px;
+	white-space: nowrap;
+}
+
+.inkwell-search-hit.is-active .inkwell-search-page,
+.inkwell-mark-card.is-active .inkwell-mark-card-page {
+	font-weight: 600;
+	color: var(--text-accent);
+}
+
+.inkwell-search-context {
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.inkwell-search-context mark {
+	padding: 0 1px;
+	border-radius: 3px;
+	background: rgba(255, 179, 0, 0.4);
+	color: inherit;
+}
+
+/* Results grouped under the PDF's chapters; a heading folds its group and
+   stays in view while its results scroll. */
+.inkwell-search-group {
+	display: flex;
+	flex-shrink: 0;
+	flex-direction: column;
+	gap: 1px;
+}
+
+.inkwell-search-group + .inkwell-search-group {
+	margin-top: 6px;
+}
+
+.inkwell-mark-panel button.inkwell-search-section {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	align-items: center;
+	border-radius: 0;
+	background: var(--inkwell-surface);
+}
+
+/* As wide as the page numbers below, so titles and results share one left edge. */
+.inkwell-search-fold {
+	display: inline-flex;
+	flex-shrink: 0;
+	width: 34px;
+	color: var(--text-faint);
+}
+
+.inkwell-search-fold svg {
+	width: 15px;
+	height: 15px;
+	transition: transform var(--inkwell-ease);
+}
+
+.inkwell-search-group.is-folded .inkwell-search-fold svg {
+	transform: rotate(-90deg);
+}
+
+.inkwell-search-group.is-folded .inkwell-search-group-body {
+	display: none;
+}
+
+.inkwell-search-section-titles {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	line-height: 1.4;
+}
+
+.inkwell-search-section-path {
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.inkwell-search-section-title {
+	font-size: var(--font-ui-small);
+	font-weight: 700;
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+}
+
+.inkwell-search-section-count {
+	flex-shrink: 0;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+}
+
+.inkwell-search-group-body {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+}
+
+/* An annotation: how it is marked, the text, the notes, the page. */
+.inkwell-mark-card-look {
+	flex-shrink: 0;
+	min-width: 26px;
+	text-align: center;
+}
+
+.inkwell-mark-card-look .inkwell-style-glyph {
+	display: inline-block;
+}
+
+.inkwell-mark-card-body {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.inkwell-mark-card-quote,
+.inkwell-mark-card-note,
+.inkwell-mark-card-side {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	overflow: hidden;
+	overflow-wrap: anywhere;
 }
 
 .inkwell-mark-card-quote {
-	font-size: var(--font-ui-small);
-	color: var(--text-normal);
+	font-weight: 500;
 }
 
 .inkwell-mark-card-note,
@@ -1297,13 +1432,328 @@
 }
 
 .inkwell-mark-card-side {
-	font-style: italic;
+	color: var(--text-faint);
 }
 
 .inkwell-mark-empty {
 	color: var(--text-faint);
 	text-align: center;
-	padding: 24px 8px;
+	padding: 32px 16px;
+	font-size: var(--font-ui-small);
+}
+
+/* ----- Page preview beside the search results ----- */
+
+.inkwell-search-preview {
+	position: absolute;
+	z-index: 7;
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	border-radius: 16px;
+	overflow: hidden;
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
+	cursor: pointer;
+}
+
+.inkwell-search-preview-label {
+	flex-shrink: 0;
+	height: 32px;
+	padding: 0 14px;
+	display: flex;
+	align-items: center;
+	font-size: var(--font-ui-smaller);
+	font-weight: 500;
+	color: var(--text-muted);
+}
+
+.inkwell-search-preview-scroll {
+	flex: 1;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: #fff;
+}
+
+.inkwell-search-preview-page {
+	position: relative;
+	background: #fff;
+}
+
+.inkwell-search-preview-canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* ----- Clip windows: a region of a page floating over the reader ----- */
+
+/* Catches the drag while choosing a region. */
+.inkwell-native-ui > .inkwell-clip-overlay {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	cursor: crosshair;
+	touch-action: none;
+	background: rgba(0, 0, 0, 0.04);
+}
+
+.inkwell-clip-hint {
+	position: absolute;
+	top: 14px;
+	left: 50%;
+	transform: translateX(-50%);
+	padding: 9px 18px;
+	border-radius: 999px;
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
+	font-size: var(--font-ui-small);
+	font-weight: 500;
+	color: var(--text-normal);
+	white-space: nowrap;
+	pointer-events: none;
+}
+
+.inkwell-clip-selection {
+	position: absolute;
+	border: 2px solid var(--interactive-accent);
+	border-radius: 6px;
+	background: color-mix(in srgb, var(--interactive-accent) 12%, transparent);
+	pointer-events: none;
+}
+
+/* Under Inkwell's toolbar and panels, over the pages; kept while Inkwell is hidden. */
+.inkwell-clip-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 19;
+	pointer-events: none;
+}
+
+.inkwell-clip-window {
+	position: absolute;
+	display: flex;
+	flex-direction: column;
+	border-radius: 14px;
+	overflow: hidden;
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
+	pointer-events: auto;
+}
+
+.inkwell-clip-window.is-dragging {
+	opacity: 0.92;
+}
+
+.inkwell-clip-header {
+	flex-shrink: 0;
+	height: 32px;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 0 4px 0 12px;
+	cursor: grab;
+	touch-action: none;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+.inkwell-clip-window.is-dragging .inkwell-clip-header {
+	cursor: grabbing;
+}
+
+.inkwell-clip-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-size: var(--font-ui-smaller);
+	font-weight: 600;
+	color: var(--text-muted);
+}
+
+.inkwell-clip-tools {
+	display: flex;
+	align-items: center;
+}
+
+/* With a mouse, only the title and the close button show until you point at the window. */
+@media (hover: hover) {
+	.inkwell-clip-tools {
+		opacity: 0;
+		transition: opacity var(--inkwell-ease);
+	}
+
+	.inkwell-clip-window:hover .inkwell-clip-tools,
+	.inkwell-clip-window:focus-within .inkwell-clip-tools {
+		opacity: 1;
+	}
+}
+
+.inkwell-clip-window button.inkwell-clip-button {
+	flex-shrink: 0;
+	width: 26px;
+	height: 26px;
+	padding: 0;
+	border-radius: 50%;
+	color: var(--text-muted);
+}
+
+.inkwell-clip-window button.inkwell-clip-button:hover {
+	color: var(--text-normal);
+	background: var(--inkwell-fill-hover);
+}
+
+.inkwell-clip-window button.inkwell-clip-button svg {
+	width: 15px;
+	height: 15px;
+}
+
+.inkwell-clip-zoom {
+	min-width: 3.2em;
+	text-align: center;
+	font-size: 11px;
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+}
+
+/* See-through slider (droplet button). */
+.inkwell-clip-opacity {
+	display: none;
+	align-items: center;
+	gap: 10px;
+	padding: 2px 12px 8px;
+	font-size: var(--font-ui-smaller);
+	color: var(--text-muted);
+}
+
+.inkwell-clip-opacity.is-open {
+	display: flex;
+}
+
+.inkwell-clip-opacity input[type="range"] {
+	flex: 1;
+	min-width: 0;
+}
+
+.inkwell-clip-opacity-value {
+	min-width: 3em;
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+/* A clip in a window of its own (pop-out). */
+.workspace-leaf-content[data-type="inkwell-clip"] .view-content.inkwell-clip-view {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 8px;
+	overflow: auto;
+	background: var(--background-secondary);
+}
+
+.inkwell-clip-view-canvas {
+	display: block;
+	flex-shrink: 0;
+	border-radius: var(--inkwell-radius-s);
+	background: #fff;
+	box-shadow: var(--inkwell-shadow);
+}
+
+.inkwell-clip-body {
+	position: relative;
+	background: #fff;
+	overflow: hidden;
+}
+
+.inkwell-clip-canvas {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+/* Corner grip to resize panels and clip windows: a short arc along the corner. */
+.inkwell-panel-grip {
+	position: absolute;
+	right: 0;
+	bottom: 0;
+	width: 24px;
+	height: 24px;
+	z-index: 2;
+	cursor: nwse-resize;
+	touch-action: none;
+}
+
+.inkwell-panel-grip::after {
+	content: "";
+	position: absolute;
+	right: 5px;
+	bottom: 5px;
+	width: 9px;
+	height: 9px;
+	border: solid var(--text-faint);
+	border-width: 0 2px 2px 0;
+	border-bottom-right-radius: 9px;
+	transition: border-color var(--inkwell-ease);
+}
+
+/* On the white picture of a clip the theme's faint gray could vanish. */
+.inkwell-clip-window .inkwell-panel-grip::after {
+	border-color: #9a9a9a;
+}
+
+.inkwell-panel-grip:hover::after,
+.inkwell-clip-window .inkwell-panel-grip:hover::after {
+	border-color: var(--interactive-accent);
+}
+
+.inkwell-search-preview-failed {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 16px;
+	font-size: var(--font-ui-small);
+	color: #666;
+}
+
+/* Matches drawn over the page (positions in % of the page, so they follow zoom). */
+.inkwell-found-layer {
+	position: absolute;
+	inset: 0;
+	z-index: 2;
+	pointer-events: none;
+}
+
+.inkwell-found {
+	position: absolute;
+	border-radius: 2px;
+	background: rgba(255, 179, 0, 0.32);
+}
+
+.inkwell-found.is-current {
+	background: rgba(255, 120, 0, 0.42);
+	box-shadow: 0 0 0 2px rgba(255, 120, 0, 0.85);
+}
+
+.inkwell-hidden .inkwell-found-layer {
+	display: none;
+}
+
+/* ----- Annotation notes: Inkwell's callouts take the mark's own color ----- */
+
+.callout[data-callout="inkwell"] {
+	/* color set in main.ts */
+	--callout-icon: lucide-highlighter;
+}
+
+.callout[data-callout="inkwell-removed"] {
+	/* color set in main.ts */
+	--callout-icon: lucide-trash-2;
+	opacity: 0.75;
 }
 
 /* ----- Note tabs: little bookmarks stuck to the page side ----- */
@@ -1368,13 +1818,13 @@
 .inkwell-paper-picker {
 	position: absolute;
 	z-index: 8;
-	width: 300px;
+	width: 312px;
 	max-width: calc(100% - 16px);
-	padding: 10px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
+	box-sizing: border-box;
+	padding: 14px;
+	border-radius: var(--inkwell-radius-l);
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
@@ -1382,7 +1832,12 @@
 
 .inkwell-paper-label {
 	font-size: var(--font-ui-smaller);
+	font-weight: 600;
 	color: var(--text-muted);
+}
+
+.inkwell-paper-row + .inkwell-paper-label {
+	margin-top: 6px;
 }
 
 .inkwell-paper-row {
@@ -1392,23 +1847,28 @@
 }
 
 .inkwell-paper-picker button.inkwell-paper-kind {
-	display: flex;
+	flex: 1;
 	flex-direction: column;
-	align-items: center;
-	gap: 3px;
+	gap: 5px;
+	min-width: 48px;
 	height: auto;
-	padding: 4px;
-	border: 2px solid transparent;
-	border-radius: 8px;
-	background: transparent;
-	box-shadow: none;
+	padding: 7px 4px 6px;
 	font-size: var(--font-ui-smaller);
+	font-weight: 400;
+	color: var(--text-muted);
 }
 
-.inkwell-paper-picker button.inkwell-paper-kind.is-active,
-.inkwell-paper-picker button.inkwell-paper-spacing.is-active,
-.inkwell-paper-picker button.inkwell-paper-color.is-active {
-	border-color: var(--interactive-accent);
+.inkwell-paper-picker button.inkwell-paper-kind.is-active {
+	color: var(--text-normal);
+}
+
+/* Line spacing is one segmented control. */
+.inkwell-paper-row:has(> .inkwell-paper-spacing) {
+	flex-wrap: nowrap;
+	gap: 2px;
+	padding: 3px;
+	border-radius: var(--inkwell-radius-m);
+	background: var(--inkwell-fill);
 }
 
 .inkwell-paper-sample {
@@ -1440,27 +1900,6 @@
 		repeating-linear-gradient(to bottom, transparent 0 7px, var(--g) 7px 8px);
 }
 
-.inkwell-paper-picker button.inkwell-paper-spacing {
-	min-width: 36px;
-	height: 28px;
-	border: 2px solid transparent;
-	border-radius: 8px;
-}
-
-.inkwell-paper-picker button.inkwell-paper-color {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 30px;
-	height: 30px;
-	min-width: 30px;
-	padding: 0;
-	border: 2px solid transparent;
-	border-radius: 50%;
-	background: transparent;
-	box-shadow: none;
-}
-
 .inkwell-swatch-dot.is-transparent {
 	background: repeating-conic-gradient(#d0d0d0 0 25%, #ffffff 0 50%) 50% / 8px 8px;
 }
@@ -1468,7 +1907,7 @@
 .inkwell-paper-actions {
 	display: flex;
 	justify-content: flex-end;
-	margin-top: 4px;
+	margin-top: 6px;
 }
 
 /* A brief label after a two- or three-finger tap. */
@@ -1499,41 +1938,35 @@
 	}
 }
 
-/* ----- Lasso action bar ----- */
+/* ----- Bars at a selection ----- */
 
-.inkwell-lasso-bar {
+.inkwell-lasso-bar,
+.inkwell-selection-popover {
 	position: absolute;
-	z-index: 7;
 	display: flex;
-	flex-wrap: wrap;
 	align-items: center;
 	gap: 2px;
+	padding: 5px;
+	border-radius: 16px;
+	background: var(--inkwell-surface);
+	box-shadow: var(--inkwell-shadow);
+}
+
+.inkwell-lasso-bar {
+	z-index: 7;
+	flex-wrap: wrap;
 	max-width: calc(100% - 8px);
-	padding: 4px 6px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
 }
 
 .inkwell-lasso-bar button.inkwell-swatch {
-	display: flex;
-	align-items: center;
-	justify-content: center;
 	width: 28px;
-	height: 28px;
 	min-width: 28px;
-	padding: 0;
-	border: 2px solid transparent;
-	border-radius: 50%;
-	background: transparent;
-	box-shadow: none;
-	cursor: pointer;
+	height: 32px;
 }
 
 .inkwell-lasso-bar button.inkwell-swatch .inkwell-swatch-dot {
-	width: 16px;
-	height: 16px;
+	width: 17px;
+	height: 17px;
 }
 
 .inkwell-lasso-bar button.inkwell-lasso-button {
@@ -1543,13 +1976,21 @@
 	width: 32px;
 	height: 32px;
 	padding: 0;
-	border-radius: 8px;
+	border-radius: 11px;
+	color: var(--text-muted);
 	background: transparent;
 	box-shadow: none;
 }
 
 .inkwell-lasso-bar button.inkwell-lasso-button:hover {
-	background: var(--background-modifier-hover);
+	color: var(--text-normal);
+	background: var(--inkwell-fill-hover);
+}
+
+.inkwell-selection-popover button.inkwell-pop-button {
+	padding: 0 10px;
+	border-radius: 11px;
+	background: transparent;
 }
 
 /* ----- Footer ----- */
@@ -1559,21 +2000,21 @@
 	align-items: center;
 	justify-content: space-between;
 	gap: 4px;
-	min-height: 30px;
-	padding: 2px 6px 2px 10px;
+	min-height: 34px;
+	padding: 2px 8px 4px 14px;
 	background: transparent;
-	border-radius: 0 0 12px 12px;
+	border-radius: 0 0 16px 16px;
 }
 
 .inkwell-footer button.inkwell-button {
 	width: 28px;
 	height: 28px;
 	padding: 0;
-	border-radius: 8px;
-	color: var(--text-faint);
+	border-radius: var(--inkwell-radius-s);
+	color: var(--text-muted);
 	transition:
-		color 120ms ease,
-		background-color 120ms ease;
+		color var(--inkwell-ease),
+		background-color var(--inkwell-ease);
 }
 
 .inkwell-footer button.inkwell-button svg {
@@ -1583,7 +2024,7 @@
 
 .inkwell-footer button.inkwell-button:hover {
 	color: var(--text-normal);
-	background: var(--background-modifier-hover);
+	background: var(--inkwell-fill-hover);
 }
 
 .inkwell-footer button.inkwell-button:disabled {
@@ -1594,8 +2035,8 @@
 /* With a mouse the footer stays quiet until you point at the canvas; on touch screens it is always shown. */
 @media (hover: hover) {
 	.inkwell .inkwell-footer-tools {
-		opacity: 0.35;
-		transition: opacity 160ms ease;
+		opacity: 0.45;
+		transition: opacity var(--inkwell-ease);
 	}
 
 	.inkwell:hover .inkwell-footer-tools,
@@ -1617,16 +2058,6 @@
 	pointer-events: none;
 	border: 0;
 	padding: 0;
-}
-
-.inkwell-swatch-dot {
-	display: block;
-	width: 18px;
-	height: 18px;
-	border-radius: 50%;
-	background-color: var(--inkwell-swatch, var(--text-normal));
-	box-shadow: inset 0 0 0 1px var(--background-modifier-border);
-	pointer-events: none;
 }
 
 .inkwell-surface {
@@ -1873,53 +2304,6 @@
 	display: none;
 }
 
-/* Quick menu next to text selected in reading mode. */
-.inkwell-selection-popover {
-	position: absolute;
-	display: flex;
-	align-items: center;
-	gap: 2px;
-	padding: 4px 6px;
-	border-radius: 12px;
-	background: var(--background-primary);
-	border: 1px solid var(--background-modifier-border);
-	box-shadow: var(--shadow-l, 0 8px 24px rgba(0, 0, 0, 0.2));
-}
-
-.inkwell-selection-popover button.inkwell-swatch {
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	width: 30px;
-	height: 30px;
-	min-width: 30px;
-	padding: 0;
-	border: 2px solid transparent;
-	border-radius: 50%;
-	background: transparent;
-	box-shadow: none;
-	cursor: pointer;
-}
-
-.inkwell-selection-popover button.inkwell-swatch.is-active {
-	border-color: var(--interactive-accent);
-}
-
-.inkwell-selection-popover button.inkwell-pop-button {
-	display: inline-flex;
-	align-items: center;
-	gap: 4px;
-	height: 30px;
-	padding: 0 8px;
-	font-size: var(--font-ui-smaller);
-	background: transparent;
-	box-shadow: none;
-}
-
-.inkwell-selection-popover button.inkwell-pop-button:hover {
-	background: var(--background-modifier-hover);
-}
-
 .inkwell-status {
 	font-size: var(--font-ui-smaller);
 	color: var(--text-muted);
@@ -1936,4 +2320,22 @@
 .inkwell.is-error .inkwell-canvas {
 	cursor: not-allowed;
 	opacity: 0.4;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	body {
+		--inkwell-ease: 0ms;
+	}
+
+	.inkwell-popover,
+	.inkwell-lasso-bar,
+	.inkwell-selection-popover,
+	.inkwell-mark-editor,
+	.inkwell-mark-panel,
+	.inkwell-search-preview,
+	.inkwell-clip-window,
+	.inkwell-paper-picker,
+	.inkwell-swatch-grid.is-editing button.inkwell-swatch.is-removable {
+		animation: none;
+	}
 }

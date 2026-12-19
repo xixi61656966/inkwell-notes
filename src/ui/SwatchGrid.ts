@@ -54,13 +54,12 @@ export class SwatchGrid {
 			const b = this.swatch(unsaved, false);
 			b.addClass("is-unsaved");
 			b.setAttribute("aria-label", t("keepColor"));
-			b.setAttribute("title", t("keepColor"));
 		}
 
 		if (!this.editing) {
 			const add = el.createEl("button", {
 				cls: "inkwell-swatch inkwell-swatch-tool",
-				attr: { "aria-label": t("swatchAdd"), title: t("swatchAdd") },
+				attr: { "aria-label": t("swatchAdd") },
 			});
 			setIcon(add, "plus");
 			add.toggleClass("is-disabled", colors.length >= MAX_PALETTE);
@@ -87,7 +86,6 @@ export class SwatchGrid {
 			cls: "inkwell-swatch inkwell-swatch-tool inkwell-swatch-edit",
 			attr: { "aria-label": this.editing ? t("doneEditingColors") : t("editColors") },
 		});
-		edit.setAttribute("title", edit.getAttribute("aria-label") ?? "");
 		setIcon(edit, this.editing ? "check" : "pencil");
 		edit.toggleClass("is-active", this.editing);
 		edit.addEventListener("click", (e) => {
