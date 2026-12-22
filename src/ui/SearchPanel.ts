@@ -36,7 +36,8 @@ export class SearchPanel {
 	private readonly statusEl: HTMLElement;
 	private readonly listEl: HTMLElement;
 	private results: SearchResult[] = [];
-	/** How many results the list shows, to tell when it must be redrawn. */
+	/** The query and number of results the list shows, to tell when it must be redrawn. */
+	private query = "";
 	private listed = -1;
 	private sections: Section[] = [];
 	/** Sections whose results are folded away (by section index; -1 = before the first). */
@@ -136,7 +137,14 @@ export class SearchPanel {
 			const reading = progress ? t("searchProgress", { done: progress.done, total: progress.total }) : "";
 			this.statusEl.setText([count, reading].filter(Boolean).join(" · "));
 		}
-		if (Math.min(results.length, MAX_LISTED) !== this.listed) this.renderList();
+		// A new query always gets a new list, even when it has as many results as the last one.
+		const fresh = query !== this.query;
+		if (fresh) {
+			this.query = query;
+			this.current = -1;
+		}
+		if (fresh || Math.min(results.length, MAX_LISTED) !== this.listed) this.renderList();
+		if (fresh) this.listEl.scrollTop = 0;
 	}
 
 	/** Marks result `index` as the one shown. */

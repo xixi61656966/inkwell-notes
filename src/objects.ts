@@ -199,6 +199,14 @@ export function objectAt(strokes: readonly Stroke[], x: number, y: number): Stro
 /** Image file extensions that can be inserted. */
 export const IMAGE_EXTENSIONS = ["png", "jpg", "jpeg", "gif", "webp", "bmp", "svg", "avif"];
 
+/** File extension for an image of this media type, or null if it cannot be inserted. */
+export function imageExtension(type: string): string | null {
+	const sub = /^image\/([\w.+-]+)/.exec(type.toLowerCase())?.[1];
+	if (!sub) return null;
+	const ext = sub === "jpeg" ? "jpg" : sub === "svg+xml" ? "svg" : sub === "x-ms-bmp" ? "bmp" : sub;
+	return IMAGE_EXTENSIONS.includes(ext) ? ext : null;
+}
+
 export function isImagePath(path: string): boolean {
 	const ext = path.split(".").pop()?.toLowerCase() ?? "";
 	return IMAGE_EXTENSIONS.includes(ext);

@@ -2,6 +2,11 @@
 
 All notable changes to Inkwell are listed here. Versions follow the plugin's `manifest.json`.
 
+## Unreleased
+
+- Paste images: the picture button has a "Paste image" entry on canvases and PDFs, and Ctrl/Cmd + V puts a copied image straight onto the PDF page you are reading.
+- Fixed: the PDF search list could keep showing the previous word's results when the new word had just as many; Enter now starts from the first result of a new search.
+
 ## 0.2.0 — 2026-12-19
 
 - New look for everything that floats: the toolbar is split into capsules by purpose (tools, color and size, undo, pages, reading aids); panels, popovers and cards share one borderless surface, one set of corner sizes and one shadow in light and dark themes; a chosen tool or option shows as a neutral tile, so the only strong colors on screen are your ink's.

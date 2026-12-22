@@ -7,6 +7,7 @@ import {
 	createImageObject,
 	createTextObject,
 	imageBox,
+	imageExtension,
 	isImagePath,
 	objectAt,
 	retextObject,
@@ -135,5 +136,15 @@ describe("image objects", () => {
 		expect(isImagePath("a/b.PNG")).toBe(true);
 		expect(isImagePath("a/b.jpeg")).toBe(true);
 		expect(isImagePath("a/b.md")).toBe(false);
+	});
+
+	it("gives pasted images an extension that can be inserted", () => {
+		expect(imageExtension("image/png")).toBe("png");
+		expect(imageExtension("image/jpeg")).toBe("jpg");
+		expect(imageExtension("image/svg+xml")).toBe("svg");
+		expect(imageExtension("IMAGE/WEBP")).toBe("webp");
+		expect(imageExtension("image/heic")).toBeNull();
+		expect(imageExtension("text/html")).toBeNull();
+		expect(imageExtension("")).toBeNull();
 	});
 });

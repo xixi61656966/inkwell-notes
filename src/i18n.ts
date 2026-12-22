@@ -90,6 +90,9 @@ const en = {
 	insertImage: "Insert image",
 	imageFromVault: "Image from vault",
 	imageFromDevice: "Image from this device",
+	imagePaste: "Paste image",
+	imagePasteEmpty:
+		"There is no picture on the clipboard. For an image file copied in a file manager, choose \"Image from this device\".",
 	imagePickPlaceholder: "Pick an image…",
 	imageInsertFailed: "Could not insert the image: {reason}",
 	zoomReset: "Reset zoom",
@@ -313,6 +316,8 @@ const zh: Record<StringKey, string> = {
 	insertImage: "插入图片",
 	imageFromVault: "从库中选择图片",
 	imageFromDevice: "从本设备上传图片",
+	imagePaste: "粘贴图片",
+	imagePasteEmpty: "剪贴板里没有图片。如果复制的是文件管理器里的图片文件，请用“从本设备上传图片”。",
 	imagePickPlaceholder: "选择一张图片…",
 	imageInsertFailed: "无法插入图片：{reason}",
 	zoomReset: "恢复缩放",

@@ -38,7 +38,7 @@ For PDFs, just open one: the toolbar appears at the bottom of the reader.
 - **Lasso**: circle strokes to select them, then drag to move, drag the corner handle to resize, or use the bar to recolor, duplicate, copy, cut or delete. Tap empty space to paste. Works on canvases and PDFs.
 - **Shape recognition**: pause the pen for half a second at the end of a stroke and it becomes a clean straight line (snapped horizontal, vertical or 45° when close), triangle, rectangle, circle or ellipse. Can be turned off in settings.
 - **Text boxes**: with the text box tool (the "T" icon), tap to type; tap a text box to edit it. Pick its color and font size in the toolbar. Clearing the text removes the box. Chinese, Japanese and Korean text wraps between characters.
-- **Images**: the picture button inserts an image from the vault or uploads one from the device (saved with the note's attachments). It lands selected, so you can move or resize it right away.
+- **Images**: the picture button inserts an image from the vault, uploads one from the device, or pastes the one you copied; uploaded and pasted images are saved with the note's or PDF's attachments. On a PDF you can also just press Ctrl/Cmd + V. It lands selected, so you can move or resize it right away.
 - **Paper**: blank, lined, grid, dots or Cornell paper in three spacings and seven colors (including a dark board), per canvas, from the paper button under the canvas. Any choice can become the default for new canvases.
 - **Zoom**: pinch with two fingers, or Ctrl + scroll on desktop, to zoom a canvas up to 400%. One finger pans. Tap the percentage to go back to 100%. Zoom is not saved.
 - **Finger taps**: tap with two fingers to undo, three fingers to redo (can be turned off in settings).

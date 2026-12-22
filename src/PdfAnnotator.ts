@@ -43,7 +43,7 @@ import { ClipWindow } from "./ui/ClipWindow";
 import { findInBoxes, HitContext, hitContext, hitRects, normalizeQuery } from "./textSearch";
 import { flattenOutline, Section } from "./outline";
 import { chooseSide, fitSize, fromSaved, isSavedPosition, Rect, rectFromPoints, selectionToRegion, toSaved } from "./floating";
-import { pickImage } from "./ui/imagePicker";
+import { pastedImageFile, pickImage, PickedImage, placePastedFile } from "./ui/imagePicker";
 import { rasterizeObject } from "./ui/objectRender";
 
 export interface AnnotatorHost {
@@ -189,12 +189,7 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			clearConfirmLabel: t("clearPageConfirm"),
 			textTool: true,
 			readTool: true,
-			insertImage: (anchor) =>
-				pickImage(this.host.app, anchor, this.file.path, (img) => {
-					const n = this.currentPage();
-					const e = [...this.entries.values()].find((p) => p.n === n && !p.blankId);
-					e?.layer?.insertImage(img.src, img.width, img.height);
-				}),
+			insertImage: (anchor) => pickImage(this.host.app, anchor, this.file.path, (img) => this.placeImage(img)),
 			extra: [
 				{ id: "blank", icon: "file-plus-2", label: t("insertBlankPage"), onClick: () => this.insertBlankPage() },
 				{ id: "margins", icon: "frame", label: t("pdfMargins"), onClick: () => this.toggleMargins() },
@@ -263,6 +258,13 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 		this.root.removeClass("inkwell-drawing");
 		if (this.pdf) void this.pdf.destroy();
 		this.pdf = null;
+	}
+
+	/** Puts an image on the page being read, selected and ready to move. */
+	private placeImage(img: PickedImage): void {
+		const n = this.currentPage();
+		const e = [...this.entries.values()].find((p) => p.n === n && !p.blankId);
+		e?.layer?.insertImage(img.src, img.width, img.height);
 	}
 
 	/** Shows or hides Inkwell's toolbar and ink on this PDF. */
@@ -934,6 +936,18 @@ export class PdfAnnotator extends Component implements InkLayerHost {
 			},
 			{ capture: true },
 		);
+
+		// Ctrl/Cmd + V puts a copied image on the page (the reader itself has no use for a paste).
+		this.registerDomEvent(doc, "paste", (e) => {
+			if (e.defaultPrevented || this.hidden || !this.canEdit()) return;
+			if (this.host.app.workspace.getActiveViewOfType(FileView) !== this.view) return;
+			const target = elementOf(e.target as Node | null);
+			if (target?.closest("input, textarea, [contenteditable='true'], .modal-container")) return;
+			const file = pastedImageFile(e.clipboardData);
+			if (!file) return;
+			e.preventDefault();
+			void placePastedFile(this.host.app, file, this.file.path, (img) => this.placeImage(img));
+		});
 
 		this.registerDomEvent(doc, "keydown", (e) => {
 			if (e.key !== "Escape" || !root.isShown()) return;
