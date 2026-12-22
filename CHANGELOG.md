@@ -2,7 +2,7 @@
 
 All notable changes to Inkwell are listed here. Versions follow the plugin's `manifest.json`.
 
-## Unreleased
+## 0.2.1 — 2026-12-22
 
 - Paste images: the picture button has a "Paste image" entry on canvases and PDFs, and Ctrl/Cmd + V puts a copied image straight onto the PDF page you are reading.
 - Fixed: the PDF search list could keep showing the previous word's results when the new word had just as many; Enter now starts from the first result of a new search.

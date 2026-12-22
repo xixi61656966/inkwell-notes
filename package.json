@@ -1,6 +1,6 @@
 {
   "name": "inkwell-notes",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Handwrite in your notes and annotate PDFs in Obsidian's own reader, with pressure-sensitive ink stored as sync-friendly JSON. Pen writes, finger scrolls.",
   "main": "main.js",
   "private": true,
